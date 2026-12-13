@@ -268,6 +268,22 @@ Pulls the latest `ghcr.io/whxxyu/oci-monitor-anything:latest` image and recreate
 
 ---
 
+## Uninstalling
+
+**Native:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/whxxyu/OCI-MonitorAnything/main/scripts/install.sh \
+  | sudo bash -s -- --uninstall
+```
+Stops and removes the systemd services, binaries, `/etc/oci-monitor-anything`, and `/var/lib/oci-monitor-anything`. *(Append `--keep-data` to preserve your config and SQLite database.)*
+
+**Docker:**
+```bash
+docker compose down -v
+```
+
+---
+
 ## License
 
 Released under the **[MIT License](LICENSE)** © 2026 [whxxyu](https://github.com/whxxyu).

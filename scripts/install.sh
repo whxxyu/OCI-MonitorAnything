@@ -15,6 +15,8 @@ SYSTEMD_DIR="/etc/systemd/system"
 
 MODE="all-in-one"
 UPGRADE=0
+UNINSTALL=0
+KEEP_DATA=0
 FROM_SOURCE=0
 NON_INTERACTIVE=0
 VERSION="latest"
@@ -54,6 +56,7 @@ Modes:
   --mode hub              Install Control Plane Hub only
   --mode agent            Install lightweight Telemetry/FinOps Agent only
   --upgrade               Upgrade existing binaries safely (backs up SQLite DB)
+  --uninstall             Remove services, binaries, config & data cleanly (add --keep-data to keep DB/env)
 
 Options:
   --domain <fqdn>         Public domain for dashboard (e.g. monitor.example.com)
@@ -82,6 +85,8 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --mode) MODE="${2:?}"; shift 2 ;;
     --upgrade) UPGRADE=1; shift ;;
+    --uninstall) UNINSTALL=1; shift ;;
+    --keep-data) KEEP_DATA=1; shift ;;
     --from-source) FROM_SOURCE=1; shift ;;
     -y|--yes) NON_INTERACTIVE=1; shift ;;
     --version) VERSION="${2:?}"; shift 2 ;;
@@ -305,6 +310,30 @@ EOF
 }
 
 # ==============================================================================
+# UNINSTALL FLOW
+# ==============================================================================
+if [[ "$UNINSTALL" -eq 1 ]]; then
+  log "Uninstalling OCI-MonitorAnything..."
+  for svc in oci-monitor-anything-hub oci-monitor-anything-agent; do
+    if systemctl list-unit-files "${svc}.service" >/dev/null 2>&1 || [[ -f "${SYSTEMD_DIR}/${svc}.service" ]]; then
+      systemctl disable --now "${svc}.service" >/dev/null 2>&1 || true
+      rm -f "${SYSTEMD_DIR}/${svc}.service"
+      ok "Removed ${svc}.service"
+    fi
+  done
+  rm -f "${INSTALL_BIN}/oci-noc-hub" "${INSTALL_BIN}/oci-noc-agent"
+  systemctl daemon-reload
+  if [[ "$KEEP_DATA" -eq 1 ]]; then
+    warn "Preserved ${ETC_DIR} and ${DATA_DIR} (--keep-data)"
+  else
+    rm -rf "${ETC_DIR}" "${DATA_DIR}"
+    ok "Removed ${ETC_DIR} and ${DATA_DIR}"
+  fi
+  ok "OCI-MonitorAnything uninstalled cleanly!"
+  exit 0
+fi
+
+# ==============================================================================
 # UPGRADE FLOW
 # ==============================================================================
 if [[ "$UPGRADE" -eq 1 ]]; then
@@ -463,8 +492,12 @@ fi
 if [[ "$WANT_AGENT" -eq 1 ]]; then
   systemctl enable --now oci-monitor-anything-agent
   ok "Agent service enabled and started (${NODE_ID})"
-  log "Running OCI Instance Principal preflight check..."
-  "${INSTALL_BIN}/oci-noc-agent" --check-oci || warn "OCI IAM policy not yet attached — follow the Auto-Fill guide in the FinOps tab or docs/oci-iam-setup.md"
+  if curl -fsS -m 2 -H "Authorization: Bearer Oracle" http://169.254.169.254/opc/v2/instance/id >/dev/null 2>&1; then
+    log "Running OCI Instance Principal preflight check..."
+    timeout 25 "${INSTALL_BIN}/oci-noc-agent" --check-oci || warn "OCI IAM policy not yet attached — follow the Auto-Fill guide in the FinOps tab or docs/oci-iam-setup.md"
+  else
+    warn "Non-OCI host detected (IMDSv2 unavailable) — skipping OCI IAM check; Linux host monitoring is active"
+  fi
 fi
 
 if [[ "$WANT_HUB" -eq 1 && "$NETWORK_MODE" == "caddy" ]]; then
