@@ -32,7 +32,7 @@ Setup takes **2 minutes** in the Oracle Cloud Console and only needs to be done 
 
 > [!TIP]
 > Open the **FinOps** tab in `OCI-MonitorAnything` Web UI and click **🔑 IAM** on any server card — it automatically detects both your `compartment.id` and `instance.id` via IMDSv2 with **1-click Copy** buttons for the Dynamic Group name, Matching Rule, Policy name, and all 7 statements!
-> You can also print your exact OCIDs from the CLI with `oci-noc-agent --check-oci`.
+> You can also print your exact OCIDs from the CLI with `oci-ma-agent --check-oci`.
 
 ---
 
@@ -79,10 +79,10 @@ Run on your OCI server right after saving the policy (OCI IAM propagation typica
 
 ```bash
 # Native install:
-oci-noc-agent --check-oci
+oci-ma-agent --check-oci
 
 # Docker install:
-docker exec oci-monitor-anything-agent oci-noc-agent --check-oci
+docker exec oci-monitor-anything-agent oci-ma-agent --check-oci
 ```
 
 Expected output (all 8 checks `[PASS]`):
@@ -110,4 +110,4 @@ When `AUTO_SETUP_BUDGET=1` (default), the agent idempotently verifies whether an
 You can adjust the budget limit or recipient email anytime via:
 - **Web UI:** **FinOps** → **Edit Budget** button
 - **Telegram Bot:** `/budget <node> <amount> [email]`
-- **CLI:** `oci-noc-agent --setup-budget --amount 1.00 --email ops@example.com`
+- **CLI:** `oci-ma-agent --setup-budget --amount 1.00 --email ops@example.com`

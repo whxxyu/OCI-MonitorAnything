@@ -125,13 +125,13 @@ Guide the user to create these two resources once per OCI tenancy (exact details
    *(The 7th statement `read limits in tenancy` enables authoritative **Free Tier (`2 OCPU / 12 GB`) vs PAYG (`4 OCPU / 24 GB`)** detection via OCI Limits API; if omitted, the agent automatically infers tier from A1 capacity & regions and users can also toggle per server in Web UI or via `OCI_ACCOUNT_TYPE=free|payg`.)*
 3. **Verify IAM, Account Tier & Auto-Budget immediately from CLI:**
    ```bash
-   oci-noc-agent --check-oci
+   oci-ma-agent --check-oci
    ```
    All 8 checks must report `[PASS]`.
 4. **Manually create or update OCI Budget Guard from CLI (optional):**
    ```bash
-   oci-noc-agent --setup-budget --amount 0.01                  # Auto-detects OCI Console email
-   oci-noc-agent --setup-budget --amount 1.00 --email ops@example.com
+   oci-ma-agent --setup-budget --amount 0.01                  # Auto-detects OCI Console email
+   oci-ma-agent --setup-budget --amount 1.00 --email ops@example.com
    ```
 
 ---
@@ -152,7 +152,7 @@ curl -fsS http://127.0.0.1:9105/api/healthz
 curl -fsS http://127.0.0.1:9105/api/config
 
 # 4. OCI Native SDK Preflight (on every OCI node)
-oci-noc-agent --check-oci
+oci-ma-agent --check-oci
 ```
 
 ---
@@ -161,7 +161,7 @@ oci-noc-agent --check-oci
 
 | Symptom | Root Cause | Fix |
 |---|---|---|
-| `oci-noc-agent --check-oci` fails `Instance Principal` or returns `404 NotAuthorizedOrNotFound` | Dynamic Group `oci-monitor-anything-nodes` missing the instance OCID, or policy `oci-monitor-anything-policy` not in Root Compartment, or still propagating (~30s). | Re-check `instance.id` via IMDSv2, ensure Policy is in **Root Compartment**, wait 30s, re-run `oci-noc-agent --check-oci`. |
+| `oci-ma-agent --check-oci` fails `Instance Principal` or returns `404 NotAuthorizedOrNotFound` | Dynamic Group `oci-monitor-anything-nodes` missing the instance OCID, or policy `oci-monitor-anything-policy` not in Root Compartment, or still propagating (~30s). | Re-check `instance.id` via IMDSv2, ensure Policy is in **Root Compartment**, wait 30s, re-run `oci-ma-agent --check-oci`. |
 | `connected_agents: 0` on Hub | `AGENT_TOKEN` mismatch, wrong `HUB_WS_URL`, or reverse proxy missing `Upgrade`/`Connection` WebSocket headers on `/api/agent/ws`. | Compare `AGENT_TOKEN` in `hub.env` and `agent.env`; inspect `journalctl -u oci-monitor-anything-agent -n 40`; verify Nginx `/api/agent/ws` matches `deploy/nginx/oci-monitor-anything.conf.example`. |
 | Login succeeds (`200 OK`) but redirects back to Login screen | `COOKIE_SECURE=1` while accessing over plain `http://` (non-HTTPS). | Set `COOKIE_SECURE=0` in `/etc/oci-monitor-anything/hub.env` for plain HTTP testing, or serve behind HTTPS. |
 | Browser SSE `LIVE` badge stays disconnected | Reverse proxy buffering `/api/stream`. | Add `proxy_buffering off; proxy_cache off;` (Nginx) or `flush_interval -1` (Caddy). |
@@ -175,7 +175,7 @@ oci-noc-agent --check-oci
 - **NEVER** modify, commit, or print secret values (`PANEL_PASSWORD`, `AGENT_TOKEN`, `TG_BOT_TOKEN`, private keys) into logs or git files.
 - **NEVER** touch unrelated production services (Nginx vhosts of other apps, databases, VPN panels, etc.) when installing `OCI-MonitorAnything`.
 - **NEVER** overwrite an existing `/etc/oci-monitor-anything/hub.env` or `agent.env` during upgrades — back up SQLite before binary replacement.
-- **NEVER** run `oci-noc-agent` without verifying OCI IAM permissions first if the user requested read-only mode (`AUTO_SETUP_BUDGET=0`).
+- **NEVER** run `oci-ma-agent` without verifying OCI IAM permissions first if the user requested read-only mode (`AUTO_SETUP_BUDGET=0`).
 
 ---
 
@@ -223,7 +223,7 @@ make all
 make test
 
 # 3. Run standalone demo locally without an OCI account
-HUB_BIND=127.0.0.1:9105 COOKIE_SECURE=0 ./bin/oci-noc-hub --demo --demo-nodes 2
+HUB_BIND=127.0.0.1:9105 COOKIE_SECURE=0 ./bin/oci-ma-hub --demo --demo-nodes 2
 # Open http://127.0.0.1:9105 (login: admin / demo)
 ```
 

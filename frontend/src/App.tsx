@@ -121,7 +121,7 @@ const AppShell: React.FC<{
   const [selectedLogUnit, setSelectedLogUnit] = useState('')
 
   const [collapsed, setCollapsed] = useState<boolean>(
-    () => localStorage.getItem('oci-noc-sidebar-collapsed') === '1'
+    () => (localStorage.getItem('oci-ma-sidebar-collapsed') ?? localStorage.getItem('oci-noc-sidebar-collapsed')) === '1'
   )
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [addNodeOpen, setAddNodeOpen] = useState(false)
@@ -133,7 +133,7 @@ const AppShell: React.FC<{
   const [digestBusy, setDigestBusy] = useState(false)
 
   const [theme, setTheme] = useState<'dark' | 'light'>(() =>
-    localStorage.getItem('oci-noc-theme') === 'light' ? 'light' : 'dark'
+    (localStorage.getItem('oci-ma-theme') ?? localStorage.getItem('oci-noc-theme')) === 'light' ? 'light' : 'dark'
   )
 
   const sseRef = useRef<EventSource | null>(null)
@@ -142,7 +142,7 @@ const AppShell: React.FC<{
     const root = document.documentElement
     root.classList.toggle('light', theme === 'light')
     root.classList.toggle('dark', theme !== 'light')
-    localStorage.setItem('oci-noc-theme', theme)
+    localStorage.setItem('oci-ma-theme', theme)
     const wa = getTgWebApp()
     if (wa?.initData) {
       wa.setHeaderColor?.(theme === 'light' ? '#fbfcfd' : '#07090f')
@@ -151,7 +151,7 @@ const AppShell: React.FC<{
   }, [theme])
 
   useEffect(() => {
-    localStorage.setItem('oci-noc-sidebar-collapsed', collapsed ? '1' : '0')
+    localStorage.setItem('oci-ma-sidebar-collapsed', collapsed ? '1' : '0')
   }, [collapsed])
 
   useEffect(() => {

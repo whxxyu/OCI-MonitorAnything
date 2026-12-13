@@ -13,8 +13,8 @@ body:
     attributes:
       label: Affected Component
       options:
-        - Control Plane Hub (oci-noc-hub)
-        - Fleet & FinOps Agent (oci-noc-agent)
+        - Control Plane Hub (oci-ma-hub)
+        - Fleet & FinOps Agent (oci-ma-agent)
         - Native Go OCI FinOps / Budgets SDK
         - Web Dashboard (React UI)
         - Telegram Bot / Mini App / PNG Chart
@@ -54,5 +54,5 @@ body:
     id: logs
     attributes:
       label: Relevant Logs / Preflight Output (Sanitized)
-      description: Output from `oci-noc-agent --check-oci` or `journalctl -u oci-monitor-anything-hub -n 40` (redact secrets).
+      description: Output from `oci-ma-agent --check-oci` or `journalctl -u oci-monitor-anything-hub -n 40` (redact secrets).
       render: shell

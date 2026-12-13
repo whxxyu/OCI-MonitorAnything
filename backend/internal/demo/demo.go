@@ -309,7 +309,7 @@ func BuildLiveSample(meta protocol.NodeMeta, idx int, tick int) (protocol.Metric
 		{PID: 1388, Name: "postgres", User: "postgres", Unit: "postgresql.service", CPUPct: 5.2, MemPct: 9.8, RSSBytes: 2410 * 1024 * 1024, State: "S"},
 		{PID: 1612, Name: "nginx", User: "www-data", Unit: "nginx.service", CPUPct: 2.1, MemPct: 1.4, RSSBytes: 340 * 1024 * 1024, State: "S"},
 		{PID: 1890, Name: "redis-server", User: "redis", Unit: "redis-server.service", CPUPct: 1.6, MemPct: 2.0, RSSBytes: 490 * 1024 * 1024, State: "S"},
-		{PID: 2104, Name: "oci-noc-hub", User: "root", Unit: "oci-monitor-anything-hub.service", CPUPct: 0.6, MemPct: 0.2, RSSBytes: 44 * 1024 * 1024, State: "S"},
+		{PID: 2104, Name: "oci-ma-hub", User: "root", Unit: "oci-monitor-anything-hub.service", CPUPct: 0.6, MemPct: 0.2, RSSBytes: 44 * 1024 * 1024, State: "S"},
 	}
 
 	svcs := []protocol.ServiceInfo{
@@ -332,7 +332,7 @@ func BuildLiveSample(meta protocol.NodeMeta, idx int, tick int) (protocol.Metric
 			{Proto: "tcp", Address: "0.0.0.0", Port: "443", Process: "nginx"},
 			{Proto: "tcp", Address: "0.0.0.0", Port: "80", Process: "nginx"},
 			{Proto: "tcp", Address: "0.0.0.0", Port: "22", Process: "sshd"},
-			{Proto: "tcp", Address: "127.0.0.1", Port: "9105", Process: "oci-noc-hub"},
+			{Proto: "tcp", Address: "127.0.0.1", Port: "9105", Process: "oci-ma-hub"},
 			{Proto: "tcp", Address: "127.0.0.1", Port: "5432", Process: "postgres"},
 		},
 	}

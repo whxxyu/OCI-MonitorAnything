@@ -14,14 +14,14 @@ frontend:
 
 hub:
 	mkdir -p bin
-	cd backend && CGO_ENABLED=1 go build -ldflags="$(LDFLAGS)" -o ../bin/oci-noc-hub ./cmd/hub
+	cd backend && CGO_ENABLED=1 go build -ldflags="$(LDFLAGS)" -o ../bin/oci-ma-hub ./cmd/hub
 
 agent:
 	mkdir -p bin
-	cd backend && CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o ../bin/oci-noc-agent ./cmd/agent
+	cd backend && CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o ../bin/oci-ma-agent ./cmd/agent
 
 demo: frontend hub
-	./bin/oci-noc-hub --demo --demo-nodes 2
+	./bin/oci-ma-hub --demo --demo-nodes 2
 
 vet:
 	cd backend && go vet ./...

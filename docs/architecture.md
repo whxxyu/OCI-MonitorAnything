@@ -8,8 +8,8 @@
 
 | Binary | Size | CGO | Responsibilities |
 |---|---:|---|---|
-| **`oci-noc-hub`** | ~10 MB | Yes (`mattn/go-sqlite3`) | Embedded React SPA (`//go:embed`), HTTP REST API, SSE live broadcaster, Agent WebSocket server, SQLite WAL time-series & state store, synthetic HTTPS/TLS prober, Alert Engine, Telegram Bot + 1080×840 PNG chart renderer, `--demo` simulator. |
-| **`oci-noc-agent`** | ~9 MB | No (static Go binary) | Linux `/proc` & `syscall.Statfs` collector, systemd auto-discovery & `WATCH_SERVICES`, `journalctl` log reader, `ss`/`who`/`fail2ban` security inspector, OCI IMDSv2 metadata + 100% Native Go OCI FinOps SDK (`oci-go-sdk/v65`), reverse-tunnel WebSocket RPC executor. |
+| **`oci-ma-hub`** | ~10 MB | Yes (`mattn/go-sqlite3`) | Embedded React SPA (`//go:embed`), HTTP REST API, SSE live broadcaster, Agent WebSocket server, SQLite WAL time-series & state store, synthetic HTTPS/TLS prober, Alert Engine, Telegram Bot + 1080×840 PNG chart renderer, `--demo` simulator. |
+| **`oci-ma-agent`** | ~9 MB | No (static Go binary) | Linux `/proc` & `syscall.Statfs` collector, systemd auto-discovery & `WATCH_SERVICES`, `journalctl` log reader, `ss`/`who`/`fail2ban` security inspector, OCI IMDSv2 metadata + 100% Native Go OCI FinOps SDK (`oci-go-sdk/v65`), reverse-tunnel WebSocket RPC executor. |
 
 Both binaries can run on the **same VM** (1-instance All-in-One via `ws://127.0.0.1:9105/api/agent/ws`) or span **multiple regions and separate OCI tenancies** (remote agents dial outbound over `wss://<hub-domain>/api/agent/ws` — no inbound firewall ports needed on secondary agents!).
 

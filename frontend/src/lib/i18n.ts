@@ -25,14 +25,14 @@ export const I18nProvider: React.FC<{
   children: React.ReactNode
 }> = ({ defaultLang = 'en', children }) => {
   const [lang, setLangState] = useState<Lang>(() => {
-    const saved = localStorage.getItem('oci-noc-lang')
+    const saved = localStorage.getItem('oci-ma-lang') ?? localStorage.getItem('oci-noc-lang')
     if (saved === 'en' || saved === 'id') return saved
     return defaultLang
   })
 
   // Apply server default_lang if user has never manually toggled
   useEffect(() => {
-    const saved = localStorage.getItem('oci-noc-lang')
+    const saved = localStorage.getItem('oci-ma-lang') ?? localStorage.getItem('oci-noc-lang')
     if (!saved && (defaultLang === 'en' || defaultLang === 'id')) {
       setLangState(defaultLang)
     }
@@ -45,7 +45,7 @@ export const I18nProvider: React.FC<{
 
   const setLang = (l: Lang) => {
     activeLang = l
-    localStorage.setItem('oci-noc-lang', l)
+    localStorage.setItem('oci-ma-lang', l)
     setLangState(l)
   }
 

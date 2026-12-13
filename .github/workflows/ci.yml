@@ -47,12 +47,12 @@ jobs:
       - name: Build Hub & Agent binaries
         working-directory: backend
         run: |
-          CGO_ENABLED=1 go build -ldflags="-s -w" -o ../bin/oci-noc-hub ./cmd/hub
-          CGO_ENABLED=0 go build -ldflags="-s -w" -o ../bin/oci-noc-agent ./cmd/agent
+          CGO_ENABLED=1 go build -ldflags="-s -w" -o ../bin/oci-ma-hub ./cmd/hub
+          CGO_ENABLED=0 go build -ldflags="-s -w" -o ../bin/oci-ma-agent ./cmd/agent
 
       - name: Smoke test --demo mode
         run: |
-          HUB_BIND=127.0.0.1:19105 COOKIE_SECURE=0 ./bin/oci-noc-hub --demo --demo-nodes 2 &
+          HUB_BIND=127.0.0.1:19105 COOKIE_SECURE=0 ./bin/oci-ma-hub --demo --demo-nodes 2 &
           HUB_PID=$!
           sleep 2
           curl -fsS http://127.0.0.1:19105/api/healthz | grep -q '"status":"ok"'

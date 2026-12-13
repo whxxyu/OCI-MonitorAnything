@@ -40,7 +40,7 @@ services:
     volumes:
       - hub_data:/var/lib/oci-monitor-anything
     healthcheck:
-      test: ["CMD", "/usr/local/bin/oci-noc-hub", "--healthcheck"]
+      test: ["CMD", "/usr/local/bin/oci-ma-hub", "--healthcheck"]
       interval: 30s
       timeout: 5s
       start_period: 10s
@@ -49,7 +49,7 @@ services:
   agent:
     image: ghcr.io/whxxyu/oci-monitor-anything:latest
     container_name: oci-monitor-anything-agent
-    entrypoint: ["/usr/local/bin/oci-noc-agent"]
+    entrypoint: ["/usr/local/bin/oci-ma-agent"]
     restart: unless-stopped
     depends_on:
       hub:

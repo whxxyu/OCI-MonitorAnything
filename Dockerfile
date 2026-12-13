@@ -18,8 +18,8 @@ COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
 COPY --from=frontend-builder /src/frontend/dist/ ./internal/webui/dist/
-RUN CGO_ENABLED=1 go build -ldflags="-s -w -X main.version=${VERSION}" -o /out/oci-noc-hub ./cmd/hub
-RUN CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=${VERSION}" -o /out/oci-noc-agent ./cmd/agent
+RUN CGO_ENABLED=1 go build -ldflags="-s -w -X main.version=${VERSION}" -o /out/oci-ma-hub ./cmd/hub
+RUN CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=${VERSION}" -o /out/oci-ma-agent ./cmd/agent
 
 # Stage 3: Minimal Production Runtime Image (supports both Hub & Agent entrypoints)
 FROM debian:bookworm-slim
@@ -33,10 +33,10 @@ LABEL org.opencontainers.image.title="OCI-MonitorAnything" \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tzdata iproute2 \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=go-builder /out/oci-noc-hub /usr/local/bin/oci-noc-hub
-COPY --from=go-builder /out/oci-noc-agent /usr/local/bin/oci-noc-agent
+COPY --from=go-builder /out/oci-ma-hub /usr/local/bin/oci-ma-hub
+COPY --from=go-builder /out/oci-ma-agent /usr/local/bin/oci-ma-agent
 RUN mkdir -p /var/lib/oci-monitor-anything
 WORKDIR /var/lib/oci-monitor-anything
 EXPOSE 9105
 VOLUME ["/var/lib/oci-monitor-anything"]
-ENTRYPOINT ["/usr/local/bin/oci-noc-hub"]
+ENTRYPOINT ["/usr/local/bin/oci-ma-hub"]

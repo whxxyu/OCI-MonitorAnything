@@ -66,12 +66,12 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           mkdir -p ../dist
-          CGO_ENABLED=1 go build -ldflags="-s -w -X main.version=${VERSION}" -o ../dist/oci-noc-hub ./cmd/hub
-          CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=${VERSION}" -o ../dist/oci-noc-agent ./cmd/agent
+          CGO_ENABLED=1 go build -ldflags="-s -w -X main.version=${VERSION}" -o ../dist/oci-ma-hub ./cmd/hub
+          CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=${VERSION}" -o ../dist/oci-ma-agent ./cmd/agent
           cd ../dist
-          tar -czf oci-noc-hub_linux_${{ matrix.goarch }}.tar.gz oci-noc-hub
-          tar -czf oci-noc-agent_linux_${{ matrix.goarch }}.tar.gz oci-noc-agent
-          rm -f oci-noc-hub oci-noc-agent
+          tar -czf oci-ma-hub_linux_${{ matrix.goarch }}.tar.gz oci-ma-hub
+          tar -czf oci-ma-agent_linux_${{ matrix.goarch }}.tar.gz oci-ma-agent
+          rm -f oci-ma-hub oci-ma-agent
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

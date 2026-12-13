@@ -39,7 +39,7 @@ TG_BOT_USERNAME=""
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; CYAN='\033[0;36m'; BOLD='\033[1m'; NC='\033[0m'
 
-log()  { echo -e "${CYAN}[oci-noc]${NC} $*"; }
+log()  { echo -e "${CYAN}[oci-ma]${NC} $*"; }
 ok()   { echo -e "${GREEN}[  OK  ]${NC} $*"; }
 warn() { echo -e "${YELLOW}[ WARN ]${NC} $*"; }
 err()  { echo -e "${RED}[ FAIL ]${NC} $*" >&2; exit 1; }
@@ -200,19 +200,19 @@ build_from_source() {
     rm -rf "${repo_root}/backend/internal/webui/dist/"*
     cp -r "${repo_root}/frontend/dist/"* "${repo_root}/backend/internal/webui/dist/"
     touch "${repo_root}/backend/internal/webui/dist/.gitkeep"
-    log "Compiling oci-noc-hub (CGO SQLite + embedded UI)..."
-    (cd "${repo_root}/backend" && CGO_ENABLED=1 go build -ldflags="-s -w -X main.version=source" -o "${INSTALL_BIN}/oci-noc-hub.new" ./cmd/hub)
-    mv -f "${INSTALL_BIN}/oci-noc-hub.new" "${INSTALL_BIN}/oci-noc-hub"
-    chmod 0755 "${INSTALL_BIN}/oci-noc-hub"
-    ok "Built & installed ${INSTALL_BIN}/oci-noc-hub"
+    log "Compiling oci-ma-hub (CGO SQLite + embedded UI)..."
+    (cd "${repo_root}/backend" && CGO_ENABLED=1 go build -ldflags="-s -w -X main.version=source" -o "${INSTALL_BIN}/oci-ma-hub.new" ./cmd/hub)
+    mv -f "${INSTALL_BIN}/oci-ma-hub.new" "${INSTALL_BIN}/oci-ma-hub"
+    chmod 0755 "${INSTALL_BIN}/oci-ma-hub"
+    ok "Built & installed ${INSTALL_BIN}/oci-ma-hub"
   fi
 
   if [[ "$want_agent" -eq 1 ]]; then
-    log "Compiling oci-noc-agent (static Go binary)..."
-    (cd "${repo_root}/backend" && CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=source" -o "${INSTALL_BIN}/oci-noc-agent.new" ./cmd/agent)
-    mv -f "${INSTALL_BIN}/oci-noc-agent.new" "${INSTALL_BIN}/oci-noc-agent"
-    chmod 0755 "${INSTALL_BIN}/oci-noc-agent"
-    ok "Built & installed ${INSTALL_BIN}/oci-noc-agent"
+    log "Compiling oci-ma-agent (static Go binary)..."
+    (cd "${repo_root}/backend" && CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=source" -o "${INSTALL_BIN}/oci-ma-agent.new" ./cmd/agent)
+    mv -f "${INSTALL_BIN}/oci-ma-agent.new" "${INSTALL_BIN}/oci-ma-agent"
+    chmod 0755 "${INSTALL_BIN}/oci-ma-agent"
+    ok "Built & installed ${INSTALL_BIN}/oci-ma-agent"
   fi
 }
 
@@ -237,8 +237,8 @@ install_binaries() {
   tmpdir="$(mktemp -d)"
   trap 'rm -rf "$tmpdir"' RETURN
 
-  [[ "$want_hub" -eq 1 ]] && download_binary "oci-noc-hub" "$tag" "$tmpdir"
-  [[ "$want_agent" -eq 1 ]] && download_binary "oci-noc-agent" "$tag" "$tmpdir"
+  [[ "$want_hub" -eq 1 ]] && download_binary "oci-ma-hub" "$tag" "$tmpdir"
+  [[ "$want_agent" -eq 1 ]] && download_binary "oci-ma-agent" "$tag" "$tmpdir"
 }
 
 write_systemd_hub() {
@@ -255,7 +255,7 @@ User=root
 StateDirectory=oci-monitor-anything
 WorkingDirectory=${DATA_DIR}
 EnvironmentFile=${ETC_DIR}/hub.env
-ExecStart=${INSTALL_BIN}/oci-noc-hub
+ExecStart=${INSTALL_BIN}/oci-ma-hub
 Restart=always
 RestartSec=3
 LimitNOFILE=65536
@@ -277,7 +277,7 @@ Wants=network-online.target
 Type=simple
 User=root
 EnvironmentFile=${ETC_DIR}/agent.env
-ExecStart=${INSTALL_BIN}/oci-noc-agent
+ExecStart=${INSTALL_BIN}/oci-ma-agent
 Restart=always
 RestartSec=4
 LimitNOFILE=16384
@@ -321,7 +321,7 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
       ok "Removed ${svc}.service"
     fi
   done
-  rm -f "${INSTALL_BIN}/oci-noc-hub" "${INSTALL_BIN}/oci-noc-agent"
+  rm -f "${INSTALL_BIN}/oci-ma-hub" "${INSTALL_BIN}/oci-ma-agent" "${INSTALL_BIN}/oci-noc-hub" "${INSTALL_BIN}/oci-noc-agent"
   systemctl daemon-reload
   if [[ "$KEEP_DATA" -eq 1 ]]; then
     warn "Preserved ${ETC_DIR} and ${DATA_DIR} (--keep-data)"
@@ -339,8 +339,8 @@ fi
 if [[ "$UPGRADE" -eq 1 ]]; then
   log "Upgrading OCI-MonitorAnything on linux/${ARCH}..."
   HAS_HUB=0; HAS_AGENT=0
-  [[ -x "${INSTALL_BIN}/oci-noc-hub" || -f "${SYSTEMD_DIR}/oci-monitor-anything-hub.service" ]] && HAS_HUB=1
-  [[ -x "${INSTALL_BIN}/oci-noc-agent" || -f "${SYSTEMD_DIR}/oci-monitor-anything-agent.service" ]] && HAS_AGENT=1
+  [[ -x "${INSTALL_BIN}/oci-ma-hub" || -x "${INSTALL_BIN}/oci-noc-hub" || -f "${SYSTEMD_DIR}/oci-monitor-anything-hub.service" ]] && HAS_HUB=1
+  [[ -x "${INSTALL_BIN}/oci-ma-agent" || -x "${INSTALL_BIN}/oci-noc-agent" || -f "${SYSTEMD_DIR}/oci-monitor-anything-agent.service" ]] && HAS_AGENT=1
   [[ "$HAS_HUB" -eq 1 || "$HAS_AGENT" -eq 1 ]] || err "No existing installation detected in ${INSTALL_BIN} or systemd."
 
   if [[ "$HAS_HUB" -eq 1 ]]; then
@@ -362,6 +362,8 @@ if [[ "$UPGRADE" -eq 1 ]]; then
   fi
 
   install_binaries "$HAS_HUB" "$HAS_AGENT"
+  [[ "$HAS_HUB" -eq 1 ]] && write_systemd_hub && rm -f "${INSTALL_BIN}/oci-noc-hub"
+  [[ "$HAS_AGENT" -eq 1 ]] && write_systemd_agent && rm -f "${INSTALL_BIN}/oci-noc-agent"
   systemctl daemon-reload
   [[ "$HAS_HUB" -eq 1 ]] && systemctl restart oci-monitor-anything-hub && ok "Restarted oci-monitor-anything-hub"
   [[ "$HAS_AGENT" -eq 1 ]] && systemctl restart oci-monitor-anything-agent && ok "Restarted oci-monitor-anything-agent"
@@ -494,7 +496,7 @@ if [[ "$WANT_AGENT" -eq 1 ]]; then
   ok "Agent service enabled and started (${NODE_ID})"
   if curl -fsS -m 2 -H "Authorization: Bearer Oracle" http://169.254.169.254/opc/v2/instance/id >/dev/null 2>&1; then
     log "Running OCI Instance Principal preflight check..."
-    timeout 25 "${INSTALL_BIN}/oci-noc-agent" --check-oci || warn "OCI IAM policy not yet attached — follow the Auto-Fill guide in the FinOps tab or docs/oci-iam-setup.md"
+    timeout 25 "${INSTALL_BIN}/oci-ma-agent" --check-oci || warn "OCI IAM policy not yet attached — follow the Auto-Fill guide in the FinOps tab or docs/oci-iam-setup.md"
   else
     warn "Non-OCI host detected (IMDSv2 unavailable) — skipping OCI IAM check; Linux host monitoring is active"
   fi
@@ -525,7 +527,7 @@ fi
 if [[ "$WANT_AGENT" -eq 1 ]]; then
   echo ""
   echo -e "  Agent Env File : ${ETC_DIR}/agent.env"
-  echo -e "  Check OCI IAM  : ${CYAN}oci-noc-agent --check-oci${NC}"
-  echo -e "  Edit Budget    : ${CYAN}oci-noc-agent --setup-budget --amount 0.01${NC}"
+  echo -e "  Check OCI IAM  : ${CYAN}oci-ma-agent --check-oci${NC}"
+  echo -e "  Edit Budget    : ${CYAN}oci-ma-agent --setup-budget --amount 0.01${NC}"
 fi
 echo ""

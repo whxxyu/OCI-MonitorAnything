@@ -13,7 +13,7 @@ services:
   agent:
     image: ghcr.io/whxxyu/oci-monitor-anything:latest
     container_name: oci-monitor-anything-agent
-    entrypoint: ["/usr/local/bin/oci-noc-agent"]
+    entrypoint: ["/usr/local/bin/oci-ma-agent"]
     restart: unless-stopped
     network_mode: host
     pid: host

@@ -39,7 +39,7 @@ func main() {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Printf("oci-noc-agent v%s\n", appVersion())
+		fmt.Printf("oci-ma-agent v%s\n", appVersion())
 		return
 	}
 

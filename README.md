@@ -25,7 +25,7 @@
 - **100% Native Go OCI FinOps (`oci-go-sdk/v65`)** — Authenticates via Instance Principal (`IMDSv2`) with automatic **Free Tier (`2 OCPU / 12 GB`) vs PAYG (`4 OCPU / 24 GB`)** detection. No API keys on disk, no Python runtime, no OCI CLI.
 - **Automatic `$0.01` Budget Guard + Manual Edit** — Auto-detects your OCI Console owner email and creates an idempotent `$0.01` budget alert (`oci-monitor-anything-free-guard`). Adjust anytime via Web UI, Telegram (`/budget`), or CLI (`--setup-budget`).
 - **7-Day OCI Idle Reclaim Protection** — Monitors official OCI `p95` CPU & RAM metrics against Oracle's `20%` reclaim threshold.
-- **Single-Binary & Multi-Arch Docker (`~10 MB`)** — Full bilingual (`EN` / `ID`) React dashboard embedded inside `oci-noc-hub`, paired with a static `~9 MB` `oci-noc-agent` — available as native binaries or pre-built GHCR Docker images (`linux/arm64` & `linux/amd64`).
+- **Single-Binary & Multi-Arch Docker (`~10 MB`)** — Full bilingual (`EN` / `ID`) React dashboard embedded inside `oci-ma-hub`, paired with a static `~9 MB` `oci-ma-agent` — available as native binaries or pre-built GHCR Docker images (`linux/arm64` & `linux/amd64`).
 - **Telegram Bot & Zero-Trust Mini App** — Instant inline navigation across 13 commands, native HTML tables, Go-rendered `1080×840` PNG telemetry digests, Daily Free-Tier Reports, and HMAC-SHA256 Mini App auto-login.
 
 ---
@@ -113,8 +113,8 @@ Try locally with simulated OCI servers — no Oracle Cloud account needed:
 docker run --rm -p 9105:9105 -e HUB_BIND=0.0.0.0:9105 -e COOKIE_SECURE=0 \
   ghcr.io/whxxyu/oci-monitor-anything:latest --demo
 
-# Or without Docker (download oci-noc-hub from Releases, or run `make demo`):
-./oci-noc-hub --demo
+# Or without Docker (download oci-ma-hub from Releases, or run `make demo`):
+./oci-ma-hub --demo
 ```
 
 Open `http://127.0.0.1:9105` and sign in with `admin` / `demo`.
@@ -157,10 +157,10 @@ Wait ~30 seconds for OCI IAM to propagate, then run:
 
 ```bash
 # Native install:
-oci-noc-agent --check-oci
+oci-ma-agent --check-oci
 
 # Docker install:
-docker exec oci-monitor-anything-agent oci-noc-agent --check-oci
+docker exec oci-monitor-anything-agent oci-ma-agent --check-oci
 ```
 
 All **8 checks** should print `[PASS]`. See **[docs/oci-iam-setup.md](docs/oci-iam-setup.md)** for what each statement does, multi-instance rules, and a strict read-only option.
@@ -183,7 +183,7 @@ Multi-range charts (`15m`–`30d`), adaptive 1-node or multi-node comparison, pe
 
 ### Telegram Native Go Visual Digest (`1080×840` PNG)
 
-Rendered natively in Go inside `oci-noc-hub` with zero browser overhead. Trigger via `/digest` or schedule daily.
+Rendered natively in Go inside `oci-ma-hub` with zero browser overhead. Trigger via `/digest` or schedule daily.
 
 <img src="docs/assets/telemetry-digest-demo.png" alt="Telegram Native Go Visual Digest" width="100%" />
 
@@ -221,13 +221,13 @@ Add `TG_BOT_TOKEN`, `TG_BOT_USERNAME`, and `TG_CHAT_ID` to `/etc/oci-monitor-any
 ```mermaid
 flowchart LR
     subgraph OCI_1["OCI Instance #1 (All-in-One or Hub)"]
-        HUB["oci-noc-hub (~10 MB)<br/>Embedded UI · SQLite WAL · SSE · Telegram Bot"]
-        AG1["oci-noc-agent (~9 MB)<br/>/proc · systemd · Native Go OCI SDK"]
+        HUB["oci-ma-hub (~10 MB)<br/>Embedded UI · SQLite WAL · SSE · Telegram Bot"]
+        AG1["oci-ma-agent (~9 MB)<br/>/proc · systemd · Native Go OCI SDK"]
         AG1 -- "ws://127.0.0.1:9105/api/agent/ws" --> HUB
     end
 
     subgraph OCI_N["Optional OCI Instances #2..N"]
-        AGN["oci-noc-agent (~9 MB)<br/>Outbound WSS · Instance Principal"]
+        AGN["oci-ma-agent (~9 MB)<br/>Outbound WSS · Instance Principal"]
         AGN -- "wss://monitor.example.com/api/agent/ws" --> HUB
     end
 

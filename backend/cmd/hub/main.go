@@ -101,7 +101,7 @@ func main() {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Printf("oci-noc-hub v%s\n", hubVersion())
+		fmt.Printf("oci-ma-hub v%s\n", hubVersion())
 		return
 	}
 	if *healthCheck {
