@@ -12,7 +12,7 @@ interface AddNodeModalProps {
 export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, onClose }) => {
   const { L } = useI18n()
   const { maskCommand, maskURL } = usePrivacy()
-  const [nodeId, setNodeId] = useState('oci-node-2')
+  const [nodeId, setNodeId] = useState('')
   const [installMethod, setInstallMethod] = useState<'native' | 'docker'>('native')
   const [baseCmd, setBaseCmd] = useState('')
   const [hubWs, setHubWs] = useState('')
@@ -36,12 +36,14 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, onClose }) => 
 
   if (!open) return null
 
-  const safeId = (nodeId.trim() || 'oci-node-2').replace(/[^a-zA-Z0-9._-]/g, '-')
-  const nativeCmd = baseCmd.replace(/--node-id\s+\S+/, `--node-id ${safeId}`)
+  const customId = nodeId.trim().replace(/[^a-zA-Z0-9._-]/g, '-')
+  const nativeBase = baseCmd.replace(/\s+--node-id\s+\S+/, '')
+  const nativeCmd = customId ? `${nativeBase} --node-id ${customId}` : nativeBase
   const tokenMatch = baseCmd.match(/--token\s+"([^"]+)"/)
   const extractedToken = tokenMatch ? tokenMatch[1] : '<YOUR_AGENT_TOKEN>'
+  const dockerNodeEnv = customId ? ` NODE_ID="${customId}"` : ''
   const dockerCmd = hubWs
-    ? `curl -fsSLO https://raw.githubusercontent.com/whxxyu/OCI-MonitorAnything/main/docker-compose.agent.yml && HUB_WS_URL="${hubWs}" AGENT_TOKEN="${extractedToken}" NODE_ID="${safeId}" docker compose -f docker-compose.agent.yml up -d`
+    ? `curl -fsSLO https://raw.githubusercontent.com/whxxyu/OCI-MonitorAnything/main/docker-compose.agent.yml && HUB_WS_URL="${hubWs}" AGENT_TOKEN="${extractedToken}"${dockerNodeEnv} docker compose -f docker-compose.agent.yml up -d`
     : ''
   const finalCmd = installMethod === 'docker' ? dockerCmd : nativeCmd
   const isInsecureWS = hubWs.startsWith('ws://')
@@ -92,14 +94,19 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, onClose }) => 
         </div>
 
         <div className="space-y-2">
-          <label className="text-xs font-medium text-[var(--text-secondary)] flex items-center gap-1.5">
-            <Server className="h-3.5 w-3.5 text-cyan-400" />
-            {L('Server Name (Node ID)', 'Nama Server (Node ID)')}
+          <label className="text-xs font-medium text-[var(--text-secondary)] flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5">
+              <Server className="h-3.5 w-3.5 text-cyan-400" />
+              {L('Server Name (Optional)', 'Nama Server (Opsional)')}
+            </span>
+            <span className="text-[10.5px] font-mono text-[var(--text-muted)]">
+              {customId ? L('Custom override', 'Nama khusus') : L('Auto · Hostname', 'Otomatis · Hostname')}
+            </span>
           </label>
           <input
             value={nodeId}
             onChange={(e) => setNodeId(e.target.value)}
-            placeholder="oci-singapore"
+            placeholder={L('Leave empty to auto-detect server hostname', 'Kosongkan agar otomatis pakai hostname server')}
             className="w-full px-3.5 py-2 rounded-xl text-xs font-mono aurora-elevated text-[var(--text-primary)] focus:outline-none focus:border-cyan-500"
           />
         </div>

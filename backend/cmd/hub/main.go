@@ -726,7 +726,7 @@ func (h *Hub) handleAgentCommand(w http.ResponseWriter, r *http.Request, user st
 	if h.cfg.DemoMode {
 		token = "DEMO_TOKEN_REDACTED"
 	}
-	cmd := fmt.Sprintf("curl -fsSL https://raw.githubusercontent.com/whxxyu/OCI-MonitorAnything/main/scripts/install.sh | sudo bash -s -- --mode agent --hub-ws %q --token %q --node-id my-oci-node", wsURL, token)
+	cmd := fmt.Sprintf("curl -fsSL https://raw.githubusercontent.com/whxxyu/OCI-MonitorAnything/main/scripts/install.sh | sudo bash -s -- --mode agent --hub-ws %q --token %q", wsURL, token)
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"hub_ws_url": wsURL,
 		"command":    cmd,
@@ -1257,6 +1257,8 @@ func (h *Hub) buildOverview() map[string]interface{} {
 			liveCopy = &cp
 			if cp.Connected {
 				n.Status = "online"
+			} else if !h.cfg.DemoMode {
+				n.Status = "offline"
 			}
 			if cp.Metric != nil && n.Status == "online" {
 				totalCPU += cp.Metric.CPUPct

@@ -523,17 +523,21 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
               <h4 className="text-sm font-bold text-[var(--text-primary)]">
                 {L(`Remove server "${deleteTarget.id}"?`, `Hapus server "${deleteTarget.id}"?`)}
               </h4>
-              <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                {deleteTarget.status === 'online'
-                  ? L(
-                      'This server is currently online. Its stored metrics and FinOps history will be removed — stop the agent on that host if you do not want it to reconnect automatically.',
-                      'Server ini sedang aktif. Riwayat metrik dan FinOps akan dihapus — hentikan agen di server tersebut jika tidak ingin otomatis terhubung kembali.'
-                    )
-                  : L(
-                      'This permanently removes the offline server and its stored metrics, FinOps snapshots, and alerts from the Hub.',
-                      'Tindakan ini akan menghapus permanen server offline beserta riwayat metrik, FinOps, dan peringatannya dari Hub.'
-                    )}
-              </p>
+              {deleteTarget.status === 'online' ? (
+                <div className="mt-2 rounded-xl px-3 py-2.5 text-xs bg-amber-500/10 border border-amber-500/30 text-amber-200 leading-relaxed">
+                  {L(
+                    'This server is currently online. Its stored metrics and FinOps history will be removed — stop or uninstall the agent on that host first if you do not want it to reconnect automatically.',
+                    'Server ini sedang aktif. Riwayat metrik dan FinOps akan dihapus — hentikan atau uninstall agen di server tersebut terlebih dahulu jika tidak ingin otomatis terhubung kembali.'
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                  {L(
+                    'This permanently removes the offline server and its stored metrics, FinOps snapshots, and alerts from the Hub.',
+                    'Tindakan ini akan menghapus permanen server offline beserta riwayat metrik, FinOps, dan peringatannya dari Hub.'
+                  )}
+                </p>
+              )}
             </div>
             <div className="flex justify-end gap-2">
               <button
