@@ -6,9 +6,10 @@ import { BrandMark } from './BrandMark'
 
 export const LoginView: React.FC<{
   appName?: string
+  appVersion?: string
   demoMode?: boolean
   onSuccess: (username: string) => void
-}> = ({ appName = 'OCI-MonitorAnything', demoMode = false, onSuccess }) => {
+}> = ({ appName = 'OCI-MonitorAnything', appVersion = '', demoMode = false, onSuccess }) => {
   const { L } = useI18n()
   const [username, setUsername] = useState(demoMode ? 'admin' : '')
   const [password, setPassword] = useState(demoMode ? 'demo' : '')
@@ -201,16 +202,31 @@ export const LoginView: React.FC<{
             <ShieldCheck className="h-3.5 w-3.5 text-sky-400 shrink-0" />
             <span>{L('Encrypted Session · Rate-Limited', 'Sesi Terenkripsi · Pembatasan Akses Aktif')}</span>
           </div>
-          <div className="text-[10.5px] font-mono text-[var(--text-muted)]/80">
-            Powered by{' '}
-            <a
-              href="https://github.com/whxxyu/OCI-MonitorAnything"
-              target="_blank"
-              rel="noreferrer"
-              className="text-[var(--text-secondary)] hover:text-sky-400 transition-colors"
-            >
-              whxxyu
-            </a>
+          <div className="text-[10.5px] font-mono text-[var(--text-muted)]/80 space-x-1.5">
+            {appVersion && (
+              <>
+                <a
+                  href="https://github.com/whxxyu/OCI-MonitorAnything/releases"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sky-400/90 hover:text-sky-300 transition-colors"
+                >
+                  {appVersion}
+                </a>
+                <span>·</span>
+              </>
+            )}
+            <span>
+              Powered by{' '}
+              <a
+                href="https://github.com/whxxyu/OCI-MonitorAnything"
+                target="_blank"
+                rel="noreferrer"
+                className="text-[var(--text-secondary)] hover:text-sky-400 transition-colors"
+              >
+                whxxyu
+              </a>
+            </span>
           </div>
         </div>
       </div>

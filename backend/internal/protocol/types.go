@@ -300,6 +300,7 @@ type PeerLatency struct {
 	Address   string    `json:"address"`
 	RTTMs     float64   `json:"rtt_ms"`
 	Reachable bool      `json:"reachable"`
+	ProbeMode string    `json:"probe_mode,omitempty"` // "tcp" | "wss" | "offline"
 	HistoryMs []float64 `json:"history_ms"`
 }
 
@@ -328,5 +329,6 @@ type AppConfigPublic struct {
 	TelegramEnabled    bool   `json:"telegram_enabled"`
 	DemoMode           bool   `json:"demo_mode"`
 	Version            string `json:"version"`
+	Commit             string `json:"commit,omitempty"`
 }
 

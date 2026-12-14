@@ -18,6 +18,7 @@ import type { OverviewNode, ProbeView, ServiceInfo } from '../types'
 import { api } from '../lib/api'
 import { fmtBytes, fmtUptime } from '../lib/format'
 import { useI18n } from '../lib/i18n'
+import { usePrivacy } from '../lib/privacy'
 import { ProgressBar } from './Charts'
 
 interface AppsEdgeViewProps {
@@ -39,6 +40,7 @@ export const AppsEdgeView: React.FC<AppsEdgeViewProps> = ({
   onUpdated,
 }) => {
   const { L } = useI18n()
+  const { maskDomain, maskURL } = usePrivacy()
   const [nodeFilter, setNodeFilter] = useState<string>('ALL')
   const [sweeping, setSweeping] = useState(false)
   const [showAdd, setShowAdd] = useState(false)
@@ -370,7 +372,7 @@ export const AppsEdgeView: React.FC<AppsEdgeViewProps> = ({
                     <div key={p.id} className="space-y-1">
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-medium text-[var(--text-primary)] truncate">
-                          {p.url.replace(/^https?:\/\//, '').split('/')[0]}
+                          {maskDomain(p.url)}
                         </span>
                         <span
                           className={`font-mono font-semibold whitespace-nowrap ${
@@ -523,7 +525,7 @@ export const AppsEdgeView: React.FC<AppsEdgeViewProps> = ({
                 {L(`Delete Endpoint ${confirmDelete.name}?`, `Hapus Endpoint ${confirmDelete.name}?`)}
               </h4>
               <p className="text-xs font-mono text-[var(--text-muted)] mt-1 break-all">
-                {confirmDelete.url}
+                {maskURL(confirmDelete.url)}
               </p>
             </div>
             <div className="flex justify-end gap-2">

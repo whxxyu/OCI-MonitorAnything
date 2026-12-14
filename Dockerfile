@@ -11,6 +11,7 @@ RUN npm run build
 # Stage 2: Build Single-Binary Hub (embedded UI + CGO SQLite) & Static Agent
 FROM golang:1.27-bookworm AS go-builder
 ARG VERSION=1.0.0
+ARG COMMIT=
 ENV GOTOOLCHAIN=auto
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /src/backend
@@ -18,7 +19,7 @@ COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
 COPY --from=frontend-builder /src/frontend/dist/ ./internal/webui/dist/
-RUN CGO_ENABLED=1 go build -ldflags="-s -w -X main.version=${VERSION}" -o /out/oci-ma-hub ./cmd/hub
+RUN CGO_ENABLED=1 go build -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" -o /out/oci-ma-hub ./cmd/hub
 RUN CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=${VERSION}" -o /out/oci-ma-agent ./cmd/agent
 
 # Stage 3: Minimal Production Runtime Image (supports both Hub & Agent entrypoints)

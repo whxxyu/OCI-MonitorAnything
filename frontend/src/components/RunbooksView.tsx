@@ -17,6 +17,7 @@ import type { OverviewNode } from '../types'
 import { api } from '../lib/api'
 import { fmtBytes, fmtUptime } from '../lib/format'
 import { useI18n } from '../lib/i18n'
+import { usePrivacy } from '../lib/privacy'
 
 interface RunbooksViewProps {
   nodes: OverviewNode[]
@@ -57,6 +58,7 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
   onOpenUnitLogs,
 }) => {
   const { lang, L } = useI18n()
+  const { maskIP } = usePrivacy()
   const [busyKey, setBusyKey] = useState('')
   const [consoleLog, setConsoleLog] = useState<ExecEntry[]>([])
   const [deleteTarget, setDeleteTarget] = useState<OverviewNode | null>(null)
@@ -378,7 +380,7 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
                       </span>
                     </div>
                     <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
-                      {n.region || '—'} · {n.public_ip || '—'} · {n.agent_version ? `v${n.agent_version}` : 'agent'}
+                      {n.region || '—'} · {maskIP(n.public_ip)} · {n.agent_version ? `Agent v${n.agent_version}` : 'Agent'}
                     </div>
                   </div>
                 </div>

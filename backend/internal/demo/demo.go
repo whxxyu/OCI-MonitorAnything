@@ -382,6 +382,7 @@ func Interconnect(metas []protocol.NodeMeta) protocol.InterconnectSnapshot {
 			Address:   fmt.Sprintf("%s:443", metas[i].PublicIP),
 			RTTMs:     base,
 			Reachable: true,
+			ProbeMode: "tcp",
 			HistoryMs: hist,
 		}
 		ic.Peers = append(ic.Peers, peer)

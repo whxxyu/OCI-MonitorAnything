@@ -35,10 +35,21 @@ import (
 	"oci-monitor-anything/internal/webui"
 )
 
-var version = "1.0.0"
+var (
+	version = "1.0.0"
+	commit  = ""
+)
 
 func hubVersion() string {
 	return strings.TrimPrefix(strings.TrimSpace(version), "v")
+}
+
+func hubCommit() string {
+	c := strings.TrimSpace(commit)
+	if len(c) > 7 {
+		return c[:7]
+	}
+	return c
 }
 
 type NodeLiveCache struct {
@@ -53,9 +64,11 @@ type NodeLiveCache struct {
 }
 
 type AgentConn struct {
-	nodeID  string
-	conn    *websocket.Conn
-	writeMu sync.Mutex
+	nodeID      string
+	conn        *websocket.Conn
+	writeMu     sync.Mutex
+	pongMu      sync.Mutex
+	pongWaiters map[string]chan time.Time
 }
 
 func (a *AgentConn) Send(msg protocol.WSMessage) error {
@@ -63,6 +76,51 @@ func (a *AgentConn) Send(msg protocol.WSMessage) error {
 	defer a.writeMu.Unlock()
 	_ = a.conn.SetWriteDeadline(time.Now().Add(15 * time.Second))
 	return a.conn.WriteJSON(msg)
+}
+
+// PingRTT measures live round-trip latency over the active agent WebSocket tunnel.
+// Works even when direct TCP :443/:22 ports are firewalled, behind NAT, or behind Cloudflare Tunnel.
+func (a *AgentConn) PingRTT(timeout time.Duration) (float64, bool) {
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	nonce := randomHex(6)
+	ch := make(chan time.Time, 1)
+
+	a.pongMu.Lock()
+	if a.pongWaiters == nil {
+		a.pongWaiters = make(map[string]chan time.Time)
+	}
+	a.pongWaiters[nonce] = ch
+	a.pongMu.Unlock()
+
+	defer func() {
+		a.pongMu.Lock()
+		delete(a.pongWaiters, nonce)
+		a.pongMu.Unlock()
+	}()
+
+	start := time.Now()
+	a.writeMu.Lock()
+	_ = a.conn.SetWriteDeadline(time.Now().Add(timeout))
+	err := a.conn.WriteMessage(websocket.PingMessage, []byte(nonce))
+	a.writeMu.Unlock()
+	if err != nil {
+		return 0, false
+	}
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case end := <-ch:
+		ms := float64(end.Sub(start).Microseconds()) / 1000.0
+		if ms < 0.1 {
+			ms = 0.1
+		}
+		return float64(int(ms*10+0.5)) / 10.0, true
+	case <-timer.C:
+		return 0, false
+	}
 }
 
 type Hub struct {
@@ -459,15 +517,32 @@ func (h *Hub) measureInterconnect() {
 		addr := h.cfg.PeerPingTargets[n.ID]
 		var rtt float64
 		var ok bool
+		probeMode := "offline"
 		if addr != "" {
 			rtt, ok = tcpPingMs(addr)
+			if ok {
+				probeMode = "tcp"
+			}
 		} else if strings.TrimSpace(n.PublicIP) != "" {
 			addr = net.JoinHostPort(strings.TrimSpace(n.PublicIP), "443")
 			rtt, ok = tcpPingMs(addr)
-			if !ok {
+			if ok {
+				probeMode = "tcp"
+			} else {
 				addr22 := net.JoinHostPort(strings.TrimSpace(n.PublicIP), "22")
 				if rtt2, ok2 := tcpPingMs(addr22); ok2 {
-					addr, rtt, ok = addr22, rtt2, true
+					addr, rtt, ok, probeMode = addr22, rtt2, true, "tcp"
+				}
+			}
+		}
+		// Fallback to live WebSocket Ping/Pong RTT when direct TCP :443/:22 is blocked by firewall/NAT/tunnel
+		if !ok {
+			h.liveMu.RLock()
+			ac := h.agents[n.ID]
+			h.liveMu.RUnlock()
+			if ac != nil {
+				if wsRTT, wsOK := ac.PingRTT(3 * time.Second); wsOK {
+					rtt, ok, probeMode, addr = wsRTT, true, "wss", "wss://agent-tunnel"
 				}
 			}
 		}
@@ -487,6 +562,7 @@ func (h *Hub) measureInterconnect() {
 			Address:   addr,
 			RTTMs:     rtt,
 			Reachable: ok,
+			ProbeMode: probeMode,
 			HistoryMs: histCopy,
 		})
 	}
@@ -534,6 +610,7 @@ func (h *Hub) handleHealthz(w http.ResponseWriter, r *http.Request) {
 		"status":           "ok",
 		"service":          h.cfg.AppName,
 		"version":          hubVersion(),
+		"commit":           hubCommit(),
 		"connected_agents": connected,
 		"demo_mode":        h.cfg.DemoMode,
 		"ts":               time.Now().Unix(),
@@ -554,6 +631,7 @@ func (h *Hub) handleConfig(w http.ResponseWriter, r *http.Request) {
 		TelegramEnabled:    h.alerts.TelegramEnabled(),
 		DemoMode:           h.cfg.DemoMode,
 		Version:            hubVersion(),
+		Commit:             hubCommit(),
 	})
 }
 
@@ -926,7 +1004,37 @@ func (h *Hub) handleAgentWS(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[hub] ws upgrade failed node=%s: %v", nodeID, err)
 		return
 	}
-	ac := &AgentConn{nodeID: nodeID, conn: conn}
+	ac := &AgentConn{
+		nodeID:      nodeID,
+		conn:        conn,
+		pongWaiters: make(map[string]chan time.Time),
+	}
+
+	conn.SetReadLimit(4 << 20)
+	_ = conn.SetReadDeadline(time.Now().Add(65 * time.Second))
+	conn.SetPingHandler(func(appData string) error {
+		_ = conn.SetReadDeadline(time.Now().Add(65 * time.Second))
+		ac.writeMu.Lock()
+		defer ac.writeMu.Unlock()
+		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		return conn.WriteMessage(websocket.PongMessage, []byte(appData))
+	})
+	conn.SetPongHandler(func(appData string) error {
+		_ = conn.SetReadDeadline(time.Now().Add(65 * time.Second))
+		ac.pongMu.Lock()
+		ch, ok := ac.pongWaiters[appData]
+		if ok {
+			delete(ac.pongWaiters, appData)
+		}
+		ac.pongMu.Unlock()
+		if ok {
+			select {
+			case ch <- time.Now():
+			default:
+			}
+		}
+		return nil
+	})
 
 	h.liveMu.Lock()
 	if old, ok := h.agents[nodeID]; ok {
@@ -938,7 +1046,6 @@ func (h *Hub) handleAgentWS(w http.ResponseWriter, r *http.Request) {
 	h.liveMu.Unlock()
 
 	log.Printf("[hub] agent connected node=%s ip=%s", nodeID, auth.ClientIP(r))
-	go h.measureInterconnect()
 
 	defer func() {
 		conn.Close()
@@ -952,16 +1059,6 @@ func (h *Hub) handleAgentWS(w http.ResponseWriter, r *http.Request) {
 		h.liveMu.Unlock()
 		log.Printf("[hub] agent disconnected node=%s", nodeID)
 	}()
-
-	conn.SetReadLimit(4 << 20)
-	_ = conn.SetReadDeadline(time.Now().Add(65 * time.Second))
-	conn.SetPingHandler(func(appData string) error {
-		_ = conn.SetReadDeadline(time.Now().Add(65 * time.Second))
-		ac.writeMu.Lock()
-		defer ac.writeMu.Unlock()
-		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		return conn.WriteMessage(websocket.PongMessage, []byte(appData))
-	})
 
 	for {
 		var msg protocol.WSMessage

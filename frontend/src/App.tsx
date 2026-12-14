@@ -5,6 +5,8 @@ import {
   Cloud,
   Command,
   Cpu,
+  Eye,
+  EyeOff,
   Globe,
   HardDrive,
   Languages,
@@ -26,6 +28,7 @@ import type { AppConfigPublic, NavTab, OverviewPayload } from './types'
 import { api } from './lib/api'
 import { fmtMoney } from './lib/format'
 import { I18nProvider, shortCity, useI18n } from './lib/i18n'
+import { PrivacyProvider, usePrivacy } from './lib/privacy'
 import { getNavGroups, getNavMeta } from './lib/nav'
 import { LoginView } from './components/LoginView'
 import { CommandPalette } from './components/CommandPalette'
@@ -99,7 +102,9 @@ export default function App() {
 
   return (
     <I18nProvider defaultLang={appConfig?.default_lang ?? 'en'}>
-      <AppShell appConfig={appConfig} onRefreshConfig={refreshConfig} />
+      <PrivacyProvider>
+        <AppShell appConfig={appConfig} onRefreshConfig={refreshConfig} />
+      </PrivacyProvider>
     </I18nProvider>
   )
 }
@@ -109,6 +114,7 @@ const AppShell: React.FC<{
   onRefreshConfig: () => Promise<void>
 }> = ({ appConfig, onRefreshConfig }) => {
   const { lang, setLang, L } = useI18n()
+  const { masked, toggle: togglePrivacy } = usePrivacy()
 
   const [authState, setAuthState] = useState<'checking' | 'authed' | 'guest'>('checking')
   const [tgConfigured, setTgConfigured] = useState(false)
@@ -319,6 +325,9 @@ const AppShell: React.FC<{
   }
 
   const appName = appConfig?.app_name || 'OCI-MonitorAnything'
+  const appVersion = appConfig?.version
+    ? `v${appConfig.version.replace(/^v/, '')}${appConfig.commit ? ` (${appConfig.commit})` : ''}`
+    : ''
 
   if (authState === 'checking') {
     return (
@@ -329,7 +338,14 @@ const AppShell: React.FC<{
   }
 
   if (authState === 'guest') {
-    return <LoginView appName={appName} demoMode={Boolean(appConfig?.demo_mode)} onSuccess={() => checkAuth(false)} />
+    return (
+      <LoginView
+        appName={appName}
+        appVersion={appVersion}
+        demoMode={Boolean(appConfig?.demo_mode)}
+        onSuccess={() => checkAuth(false)}
+      />
+    )
   }
 
   const navGroups = getNavGroups(lang)
@@ -519,6 +535,20 @@ const AppShell: React.FC<{
                   <span className="text-sky-400 shrink-0">{sidebarLinkVal}</span>
                 </div>
               </div>
+              {appVersion && (
+                <div className="px-1 pt-0.5 flex items-center justify-between text-[10px] font-mono text-[var(--text-muted)]/85">
+                  <a
+                    href="https://github.com/whxxyu/OCI-MonitorAnything/releases"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="hover:text-sky-400 transition-colors truncate"
+                    title={L('Installed Hub version & build', 'Versi & build Hub terpasang')}
+                  >
+                    {appVersion}
+                  </a>
+                  <span className="opacity-70 shrink-0">whxxyu</span>
+                </div>
+              )}
             </>
           )}
         </div>
@@ -594,16 +624,31 @@ const AppShell: React.FC<{
                   {L('Sign Out', 'Keluar')}
                 </button>
               </div>
-              <div className="pt-1 text-center text-[10px] font-mono text-[var(--text-muted)]/80">
-                Powered by{' '}
-                <a
-                  href="https://github.com/whxxyu/OCI-MonitorAnything"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-[var(--text-secondary)] hover:text-sky-400 transition-colors"
-                >
-                  whxxyu
-                </a>
+              <div className="pt-1 text-center text-[10px] font-mono text-[var(--text-muted)]/80 space-x-1.5">
+                {appVersion && (
+                  <>
+                    <a
+                      href="https://github.com/whxxyu/OCI-MonitorAnything/releases"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-sky-400/90 hover:text-sky-300 transition-colors"
+                    >
+                      {appVersion}
+                    </a>
+                    <span>·</span>
+                  </>
+                )}
+                <span>
+                  Powered by{' '}
+                  <a
+                    href="https://github.com/whxxyu/OCI-MonitorAnything"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[var(--text-secondary)] hover:text-sky-400 transition-colors"
+                  >
+                    whxxyu
+                  </a>
+                </span>
               </div>
             </div>
           </aside>
@@ -660,6 +705,23 @@ const AppShell: React.FC<{
             >
               <Command className="h-3.5 w-3.5 text-sky-400" />
               <span>⌘K</span>
+            </button>
+
+            <button
+              onClick={togglePrivacy}
+              aria-pressed={masked}
+              title={
+                masked
+                  ? L('Privacy Mode ON — Click to show sensitive data', 'Mode Privasi AKTIF — Klik untuk tampilkan data sensitif')
+                  : L('Hide sensitive data (IP, OCID, URL, Email)', 'Sembunyikan data sensitif (IP, OCID, URL, Email)')
+              }
+              className={`h-8 w-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                masked
+                  ? 'bg-amber-500/15 border border-amber-500/35 text-amber-300 hover:bg-amber-500/20'
+                  : 'ghost-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {masked ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
             </button>
 
             <button
@@ -785,20 +847,37 @@ const AppShell: React.FC<{
         </main>
 
         <footer className="hidden lg:flex max-w-[1360px] w-full mx-auto px-6 py-3.5 border-t border-[var(--border-subtle)] items-center justify-between gap-2 text-[11px] font-mono text-[var(--text-muted)]">
-          <span>
-            {appName} · {L('Oracle Cloud Control Plane', 'Panel Kontrol Oracle Cloud')} · Powered by{' '}
-            <a
-              href="https://github.com/whxxyu/OCI-MonitorAnything"
-              target="_blank"
-              rel="noreferrer"
-              className="text-[var(--text-secondary)] hover:text-sky-400 transition-colors"
-            >
-              whxxyu
-            </a>
+          <span className="flex items-center gap-1.5 flex-wrap">
+            <span>{appName}</span>
+            {appVersion && (
+              <a
+                href="https://github.com/whxxyu/OCI-MonitorAnything/releases"
+                target="_blank"
+                rel="noreferrer"
+                className="px-1.5 py-0.5 rounded bg-sky-500/10 border border-sky-500/20 text-sky-400 hover:text-sky-300 text-[10px] transition-colors"
+                title={L('View releases on GitHub', 'Lihat rilis di GitHub')}
+              >
+                {appVersion}
+              </a>
+            )}
+            <span>·</span>
+            <span>{L('Oracle Cloud Control Plane', 'Panel Kontrol Oracle Cloud')}</span>
+            <span>·</span>
+            <span>
+              Powered by{' '}
+              <a
+                href="https://github.com/whxxyu/OCI-MonitorAnything"
+                target="_blank"
+                rel="noreferrer"
+                className="text-[var(--text-secondary)] hover:text-sky-400 transition-colors"
+              >
+                whxxyu
+              </a>
+            </span>
           </span>
           <button
             onClick={() => setCmdOpen(true)}
-            className="hover:text-[var(--text-primary)] cursor-pointer"
+            className="hover:text-[var(--text-primary)] cursor-pointer shrink-0"
           >
             {L('Press ⌘K for Quick Commands', 'Tekan ⌘K untuk Pintasan Cepat')}
           </button>

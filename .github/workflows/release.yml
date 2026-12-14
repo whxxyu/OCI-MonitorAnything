@@ -64,9 +64,11 @@ jobs:
         working-directory: backend
         env:
           VERSION: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
         run: |
           mkdir -p ../dist
-          CGO_ENABLED=1 go build -ldflags="-s -w -X main.version=${VERSION}" -o ../dist/oci-ma-hub ./cmd/hub
+          SHORT_SHA="${COMMIT:0:7}"
+          CGO_ENABLED=1 go build -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${SHORT_SHA}" -o ../dist/oci-ma-hub ./cmd/hub
           CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=${VERSION}" -o ../dist/oci-ma-agent ./cmd/agent
           cd ../dist
           tar -czf oci-ma-hub_linux_${{ matrix.goarch }}.tar.gz oci-ma-hub
@@ -151,6 +153,7 @@ jobs:
           platforms: linux/${{ matrix.goarch }}
           build-args: |
             VERSION=${{ steps.ver.outputs.clean }}
+            COMMIT=${{ github.sha }}
           provenance: false
           outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=docker-${{ matrix.goarch }}

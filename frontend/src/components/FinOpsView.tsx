@@ -17,6 +17,7 @@ import type { AppConfigPublic, BudgetItem, FinOpsSnapshot, OverviewNode } from '
 import { api } from '../lib/api'
 import { calcFleetSpecs, fmtMoney, fmtRelative } from '../lib/format'
 import { useI18n } from '../lib/i18n'
+import { usePrivacy } from '../lib/privacy'
 import { BillingHistoryChart, ProgressBar } from './Charts'
 
 interface FinOpsViewProps {
@@ -865,6 +866,7 @@ const IAMAutoFillCard: React.FC<{
   verifying: boolean
 }> = ({ node, errors, onVerify, verifying }) => {
   const { L } = useI18n()
+  const { maskOCID } = usePrivacy()
   const [copiedKey, setCopiedKey] = useState('')
   const [ruleScope, setRuleScope] = useState<'compartment' | 'instance'>(
     node.compartment_ocid ? 'compartment' : 'instance'
@@ -880,6 +882,15 @@ const IAMAutoFillCard: React.FC<{
       ? `ANY {instance.id = '${node.instance_ocid}'}`
       : node.compartment_ocid
       ? `ANY {instance.compartment.id = '${node.compartment_ocid}'}`
+      : `ANY {instance.compartment.id = '<your-compartment-or-tenancy-ocid>'}`
+
+  const displayMatchingRule =
+    ruleScope === 'compartment' && node.compartment_ocid
+      ? `ANY {instance.compartment.id = '${maskOCID(node.compartment_ocid)}'}`
+      : node.instance_ocid
+      ? `ANY {instance.id = '${maskOCID(node.instance_ocid)}'}`
+      : node.compartment_ocid
+      ? `ANY {instance.compartment.id = '${maskOCID(node.compartment_ocid)}'}`
       : `ANY {instance.compartment.id = '<your-compartment-or-tenancy-ocid>'}`
 
   const policyStatements = [
@@ -988,7 +999,7 @@ const IAMAutoFillCard: React.FC<{
           </button>
         </div>
         <pre className="p-2.5 rounded-lg bg-[#050710] text-cyan-300 font-mono text-[11px] overflow-x-auto">
-          {matchingRule}
+          {displayMatchingRule}
         </pre>
       </div>
 
@@ -1087,6 +1098,7 @@ const BudgetGuardSection: React.FC<{
   onEdit: () => void
 }> = ({ budgets, currency, online, onEdit }) => {
   const { L } = useI18n()
+  const { maskEmail } = usePrivacy()
   const activeBudgets = budgets.filter((b) => (b.state || 'ACTIVE') === 'ACTIVE')
   const hasGuard = activeBudgets.some(
     (b) => (b.alert_rules?.length ?? 0) > 0 || (b.alert_rule_count ?? 0) > 0
@@ -1172,7 +1184,7 @@ const BudgetGuardSection: React.FC<{
                           </span>
                           <span className="inline-flex items-center gap-1 text-cyan-400">
                             <Mail className="h-3 w-3 shrink-0" />
-                            {r.recipients || '—'}
+                            {maskEmail(r.recipients)}
                           </span>
                         </div>
                       )

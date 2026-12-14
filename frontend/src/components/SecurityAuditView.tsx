@@ -21,6 +21,7 @@ import type { AlertRecord, AuditRecord, OverviewNode } from '../types'
 import { api } from '../lib/api'
 import { fmtDateTime, fmtRelative } from '../lib/format'
 import { useI18n } from '../lib/i18n'
+import { usePrivacy } from '../lib/privacy'
 
 interface SecurityAuditViewProps {
   nodes: OverviewNode[]
@@ -63,6 +64,7 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
   onOpenNetwork,
 }) => {
   const { L } = useI18n()
+  const { maskIP, maskTarget } = usePrivacy()
   const activeId = selectedNodeId || nodes[0]?.id || ''
   const secNode = nodes.find((n) => n.id === activeId) || nodes[0]
   const sec = secNode?.live?.security
@@ -548,7 +550,7 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
                     className="aurora-elevated rounded-xl px-3.5 py-2.5 text-xs font-mono flex items-center justify-between gap-2"
                   >
                     <span className="truncate">
-                      <strong className="text-cyan-400">{s.user}</strong> · {s.tty} · {s.from || 'local'}
+                      <strong className="text-cyan-400">{s.user}</strong> · {s.tty} · {maskIP(s.from || 'local')}
                     </span>
                     <span className="text-[var(--text-muted)] shrink-0">{s.login_time}</span>
                   </div>
@@ -650,8 +652,8 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
                   <td className="py-2 pr-3 text-[var(--text-muted)] whitespace-nowrap">{fmtDateTime(a.ts)}</td>
                   <td className="py-2 pr-3 text-[var(--text-primary)]">{a.actor}</td>
                   <td className="py-2 pr-3 text-cyan-400">{a.action}</td>
-                  <td className="py-2 pr-3 text-[var(--text-secondary)]">{a.target}</td>
-                  <td className="py-2 pr-3 text-[var(--text-muted)] hidden md:table-cell">{a.ip || '—'}</td>
+                  <td className="py-2 pr-3 text-[var(--text-secondary)]">{maskTarget(a.target)}</td>
+                  <td className="py-2 pr-3 text-[var(--text-muted)] hidden md:table-cell">{maskIP(a.ip)}</td>
                   <td className="py-2">
                     <span className={a.result === 'ok' ? 'text-sky-300' : 'text-rose-400'}>
                       {a.result}

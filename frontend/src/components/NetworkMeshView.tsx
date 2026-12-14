@@ -15,6 +15,7 @@ import type { InterconnectSnapshot, MetricSample, OverviewNode, PortInfo } from 
 import { api } from '../lib/api'
 import { fmtBitrate } from '../lib/format'
 import { shortCity, useI18n } from '../lib/i18n'
+import { usePrivacy } from '../lib/privacy'
 import { AuroraWave, EnterpriseChart } from './Charts'
 
 interface NetworkMeshViewProps {
@@ -40,6 +41,7 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
   onOpenCompute,
 }) => {
   const { lang, L } = useI18n()
+  const { masked, maskIP } = usePrivacy()
   const activeId = selectedNodeId || nodes[0]?.id || ''
   const activeNode = nodes.find((n) => n.id === activeId) || nodes[0]
   const hubNode = nodes.find((n) => n.id === interconnect?.hub_node_id) || nodes[0]
@@ -184,7 +186,7 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
                   {hubNode?.id || 'hub'}
                 </div>
                 <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
-                  {hubNode?.public_ip || '—'}
+                  {maskIP(hubNode?.public_ip)}
                 </div>
               </div>
               <div className="text-right font-mono shrink-0">
@@ -263,7 +265,7 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
                         {hubNode?.id || interconnect?.hub_node_id}
                       </div>
                       <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
-                        {hubNode?.public_ip || '—'}
+                        {maskIP(hubNode?.public_ip)}
                       </div>
                     </div>
                     <div className="text-right font-mono shrink-0">
@@ -279,24 +281,43 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
                   </div>
 
                   <div className="md:col-span-3 flex flex-col items-center justify-center py-1 gap-1.5">
-                    <div className="w-full flex items-center gap-2">
-                      <div className="h-[2px] flex-1 bg-gradient-to-r from-slate-300/75 to-sky-400/85 rounded-full" />
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-xs font-mono font-semibold whitespace-nowrap border ${
-                          peer.reachable
-                            ? 'bg-cyan-500/12 border-cyan-500/30 text-cyan-300'
-                            : 'bg-rose-500/12 border-rose-500/30 text-rose-400'
-                        }`}
-                      >
-                        {peer.reachable
-                          ? `${peer.rtt_ms.toFixed(1)} ms RTT`
-                          : L('Unreachable', 'Terputus')}
-                      </span>
-                      <div className="h-[2px] flex-1 bg-gradient-to-r from-sky-400/80 to-slate-300/75 rounded-full" />
-                    </div>
-                    <span className="text-[10.5px] font-mono text-[var(--text-muted)]">
-                      {L('WSS Telemetry · Direct TLS 1.3', 'Telemetri WSS · TLS 1.3 Langsung')}
-                    </span>
+                    {(() => {
+                      const wsAlive = Boolean(peerNode?.live?.connected)
+                      const isOK = peer.reachable
+                      const pillCls = isOK
+                        ? 'bg-cyan-500/12 border-cyan-500/30 text-cyan-300'
+                        : wsAlive
+                        ? 'bg-sky-500/12 border-sky-500/30 text-sky-300'
+                        : 'bg-rose-500/12 border-rose-500/30 text-rose-400'
+                      const pillText = isOK
+                        ? `${peer.rtt_ms.toFixed(1)} ms RTT`
+                        : wsAlive
+                        ? L('WSS Active', 'WSS Aktif')
+                        : L('Agent Offline', 'Agen Offline')
+                      const subText = isOK
+                        ? peer.probe_mode === 'wss'
+                          ? L('WSS Tunnel RTT · Firewall-Safe', 'RTT Tunnel WSS · Tembus Firewall')
+                          : L('WSS Telemetry · Direct TCP RTT', 'Telemetri WSS · RTT TCP Langsung')
+                        : wsAlive
+                        ? L('Measuring WSS tunnel latency...', 'Mengukur latensi tunnel WSS...')
+                        : L('Waiting for agent reconnect', 'Menunggu agen tersambung kembali')
+                      return (
+                        <>
+                          <div className="w-full flex items-center gap-2">
+                            <div className="h-[2px] flex-1 bg-gradient-to-r from-slate-300/75 to-sky-400/85 rounded-full" />
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-xs font-mono font-semibold whitespace-nowrap border ${pillCls}`}
+                            >
+                              {pillText}
+                            </span>
+                            <div className="h-[2px] flex-1 bg-gradient-to-r from-sky-400/80 to-slate-300/75 rounded-full" />
+                          </div>
+                          <span className="text-[10.5px] font-mono text-[var(--text-muted)] text-center">
+                            {subText}
+                          </span>
+                        </>
+                      )
+                    })()}
                   </div>
 
                   <div
@@ -316,7 +337,7 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
                         {peer.node_id}
                       </div>
                       <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
-                        {peerNode?.public_ip || '—'}
+                        {maskIP(peerNode?.public_ip)}
                       </div>
                     </div>
                     <div className="text-right font-mono shrink-0">
@@ -397,15 +418,18 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
                   <button
                     onClick={(e) => {
                       e.stopPropagation()
-                      copyIP(n.public_ip)
+                      if (!masked) copyIP(n.public_ip)
                     }}
+                    title={masked ? L('Hidden in Privacy Mode', 'Disembunyikan di Mode Privasi') : L('Copy Public IP', 'Salin IP Publik')}
                     className="px-2 py-0.5 rounded-md text-[11px] font-mono aurora-elevated text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
                   >
-                    {n.public_ip}
-                    {copiedIp === n.public_ip ? (
-                      <Check className="h-3 w-3 text-sky-400" />
-                    ) : (
-                      <Copy className="h-3 w-3 opacity-70" />
+                    {maskIP(n.public_ip)}
+                    {!masked && (
+                      copiedIp === n.public_ip ? (
+                        <Check className="h-3 w-3 text-sky-400" />
+                      ) : (
+                        <Copy className="h-3 w-3 opacity-70" />
+                      )
                     )}
                   </button>
                 )}

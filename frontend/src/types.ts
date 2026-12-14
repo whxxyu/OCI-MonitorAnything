@@ -242,6 +242,7 @@ export interface PeerLatency {
   address: string;
   rtt_ms: number;
   reachable: boolean;
+  probe_mode?: 'tcp' | 'wss' | 'offline';
   history_ms: number[];
 }
 
@@ -270,6 +271,7 @@ export interface AppConfigPublic {
   telegram_enabled: boolean;
   demo_mode: boolean;
   version: string;
+  commit?: string;
 }
 
 export interface OverviewPayload {

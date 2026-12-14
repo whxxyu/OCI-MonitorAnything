@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Check, Copy, PlusCircle, Server, Terminal, X } from 'lucide-react'
 import { api } from '../lib/api'
 import { useI18n } from '../lib/i18n'
+import { usePrivacy } from '../lib/privacy'
 
 interface AddNodeModalProps {
   open: boolean
@@ -10,6 +11,7 @@ interface AddNodeModalProps {
 
 export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, onClose }) => {
   const { L } = useI18n()
+  const { maskCommand, maskURL } = usePrivacy()
   const [nodeId, setNodeId] = useState('oci-node-2')
   const [installMethod, setInstallMethod] = useState<'native' | 'docker'>('native')
   const [baseCmd, setBaseCmd] = useState('')
@@ -145,7 +147,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, onClose }) => 
               ? L('Generating agent install command...', 'Menyiapkan perintah instalasi agen...')
               : error
               ? error
-              : finalCmd}
+              : maskCommand(finalCmd)}
           </div>
 
           {isInsecureWS && (
@@ -161,7 +163,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, onClose }) => 
         <div className="text-[11px] text-[var(--text-muted)] space-y-1 pt-2 border-t border-[var(--border-subtle)]">
           <p>
             • {L('Hub WebSocket endpoint:', 'Endpoint WebSocket Hub:')}{' '}
-            <code className="text-[var(--text-secondary)]">{hubWs || '—'}</code>
+            <code className="text-[var(--text-secondary)]">{maskURL(hubWs)}</code>
           </p>
           <p>
             •{' '}

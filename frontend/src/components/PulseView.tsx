@@ -16,6 +16,7 @@ import type { NavTab, OverviewNode, OverviewPayload } from '../types'
 import { api } from '../lib/api'
 import { calcFleetSpecs, fmtBitrate, fmtBytes, fmtMoney, fmtRelative, fmtUptime } from '../lib/format'
 import { shortCity, useI18n } from '../lib/i18n'
+import { usePrivacy } from '../lib/privacy'
 import { AuroraWave, ProgressBar } from './Charts'
 
 interface PulseViewProps {
@@ -39,6 +40,7 @@ const NODE_GRADIENTS: [string, string][] = [
 export const PulseView: React.FC<PulseViewProps> = memo(
   ({ data, onOpenNode, onNavigate, onQuickDigest, onAddNode, onUpdated, onNotify, digestBusy }) => {
     const { lang, L } = useI18n()
+    const { maskTarget } = usePrivacy()
     const [deleteTarget, setDeleteTarget] = useState<OverviewNode | null>(null)
     const [deleting, setDeleting] = useState(false)
 
@@ -85,9 +87,12 @@ export const PulseView: React.FC<PulseViewProps> = memo(
     const linkLabel = primaryPeer
       ? `${shortCity(interconnect?.hub_region, lang) || 'Hub'} ⇄ ${shortCity(primaryPeer.region, lang) || primaryPeer.node_id}`
       : L('Edge RTT (CF)', 'RTT Edge (CF)')
+    const primaryPeerNode = primaryPeer ? nodes.find((n) => n.id === primaryPeer.node_id) : undefined
     const linkValue = primaryPeer
       ? primaryPeer.reachable
         ? `${primaryPeer.rtt_ms.toFixed(1)}ms`
+        : primaryPeerNode?.live?.connected
+        ? 'WSS'
         : '—'
       : interconnect?.cloudflare_ms
       ? `${interconnect.cloudflare_ms.toFixed(1)}ms`
@@ -467,7 +472,7 @@ export const PulseView: React.FC<PulseViewProps> = memo(
                     <div className="min-w-0">
                       <span className="font-mono text-cyan-400 font-medium">{ev.action}</span>
                       <span className="text-[var(--text-muted)] mx-1.5">·</span>
-                      <span className="font-mono text-[var(--text-primary)]">{ev.target}</span>
+                      <span className="font-mono text-[var(--text-primary)]">{maskTarget(ev.target)}</span>
                     </div>
                     <span className="font-mono text-[11px] text-[var(--text-muted)] shrink-0 whitespace-nowrap">
                       {fmtRelative(ev.ts)}

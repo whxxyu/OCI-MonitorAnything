@@ -19,6 +19,7 @@ import type { MetricSample, OverviewNode } from '../types'
 import { api } from '../lib/api'
 import { fmtBitrate, fmtBytes, fmtDiskRate, fmtUptime } from '../lib/format'
 import { shortCity, useI18n } from '../lib/i18n'
+import { usePrivacy } from '../lib/privacy'
 import { EnterpriseChart, ProgressBar } from './Charts'
 import { InfraTabs } from './InfraTabs'
 
@@ -55,6 +56,7 @@ export const ComputeView: React.FC<ComputeViewProps> = ({
   onOpenUnitLogs,
 }) => {
   const { lang, L } = useI18n()
+  const { masked, maskIP } = usePrivacy()
   const canCompare = nodes.length >= 2
   const effectiveTab = !canCompare && activeTab === 'compare' ? nodes[0]?.id || '' : activeTab
   const isCompare = canCompare && effectiveTab === 'compare'
@@ -462,15 +464,19 @@ export const ComputeView: React.FC<ComputeViewProps> = ({
                   </span>
                   {activeNode.public_ip && (
                     <button
-                      onClick={() => copyIP(activeNode.public_ip)}
-                      title={L('Copy Public IP', 'Salin IP Publik')}
+                      onClick={() => {
+                        if (!masked) copyIP(activeNode.public_ip)
+                      }}
+                      title={masked ? L('Hidden in Privacy Mode', 'Disembunyikan di Mode Privasi') : L('Copy Public IP', 'Salin IP Publik')}
                       className="px-2 py-0.5 rounded-md text-[11px] font-mono aurora-elevated text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                     >
-                      {activeNode.public_ip}
-                      {copiedIP === activeNode.public_ip ? (
-                        <Check className="h-3 w-3 text-sky-400" />
-                      ) : (
-                        <Copy className="h-3 w-3 opacity-70" />
+                      {maskIP(activeNode.public_ip)}
+                      {!masked && (
+                        copiedIP === activeNode.public_ip ? (
+                          <Check className="h-3 w-3 text-sky-400" />
+                        ) : (
+                          <Copy className="h-3 w-3 opacity-70" />
+                        )
                       )}
                     </button>
                   )}
