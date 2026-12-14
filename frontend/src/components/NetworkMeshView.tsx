@@ -205,7 +205,6 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
               probes={probes}
               onSelectNode={onSelectNode}
               onSelectPeer={setSelectedPeerId}
-              onOpenCompute={onOpenCompute}
               onNavigate={onNavigate}
             />
             {activePeer && (
