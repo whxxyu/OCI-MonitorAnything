@@ -13,9 +13,11 @@ import (
 	"oci-monitor-anything/internal/alert"
 	"oci-monitor-anything/internal/auth"
 	"oci-monitor-anything/internal/config"
+	"oci-monitor-anything/internal/geoip"
 	"oci-monitor-anything/internal/protocol"
 	"oci-monitor-anything/internal/store"
 	"oci-monitor-anything/internal/telegram"
+	"oci-monitor-anything/internal/webhook"
 	"oci-monitor-anything/internal/webpush"
 )
 
@@ -55,6 +57,8 @@ func newTestHub(t *testing.T, demoMode bool) *Hub {
 		auth:        auth.NewManager(st, cfg.PanelUser, cfg.PanelPassword, false),
 		alerts:      eng,
 		webpush:     wp,
+		webhooks:    webhook.NewDispatcher(),
+		geoip:       geoip.NewResolver(demoMode),
 		startedAt:   time.Now().Add(-2 * time.Minute),
 		live:        make(map[string]*NodeLiveCache),
 		agents:      make(map[string]*AgentConn),

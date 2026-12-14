@@ -829,6 +829,11 @@ const AppShell: React.FC<{
                           {activeAlerts}
                         </span>
                       )}
+                      {(overview?.maintenance?.length ?? 0) > 0 && (
+                        <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-amber-500/18 text-amber-300 border border-amber-500/30">
+                          {L('SILENCED', 'SENYAP')}
+                        </span>
+                      )}
                     </div>
                     {(overview?.alerts?.some((a) => a.status === 'resolved') ?? false) && (
                       <button
@@ -928,7 +933,7 @@ const AppShell: React.FC<{
                       }}
                       className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                     >
-                      {L('Thresholds', 'Ambang')}
+                      {L('Alert Rules', 'Atur Alert')}
                     </button>
                   </div>
                 </div>
@@ -1080,9 +1085,12 @@ const AppShell: React.FC<{
                 <SecurityAuditView
                   nodes={overview.nodes}
                   alerts={overview.alerts}
+                  maintenance={overview.maintenance}
+                  incidentMetrics={overview.incident_metrics}
                   selectedNodeId={selectedNodeId}
                   onSelectNode={setSelectedNodeId}
                   onUpdated={fetchOverview}
+                  onNotify={notify}
                   onOpenNetwork={() => navigate('network')}
                 />
               )}

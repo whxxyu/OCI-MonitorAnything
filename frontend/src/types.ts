@@ -68,6 +68,10 @@ export interface SSHSession {
   tty: string;
   login_time: string;
   from: string;
+  country?: string;
+  country_code?: string;
+  city?: string;
+  isp?: string;
 }
 
 export interface PortInfo {
@@ -139,6 +143,33 @@ export interface FinOpsSection {
   note: string;
 }
 
+export interface CompartmentInfo {
+  id: string;
+  name: string;
+  instances: number;
+  volumes: number;
+}
+
+export interface OrphanVolume {
+  id: string;
+  name: string;
+  type: 'block' | 'boot' | string;
+  size_gb: number;
+  availability_domain?: string;
+  compartment_name?: string;
+  created_at?: string;
+}
+
+export interface OCILimitItem {
+  service: string;
+  name: string;
+  limit_name: string;
+  used: number;
+  limit: number;
+  available: number;
+  unit: string;
+}
+
 export interface FinOpsSnapshot {
   node_id: string;
   ts: number;
@@ -151,6 +182,9 @@ export interface FinOpsSnapshot {
   cost_series: DailyCost[];
   budgets: BudgetItem[];
   sections: FinOpsSection[];
+  compartments?: CompartmentInfo[];
+  orphan_volumes?: OrphanVolume[];
+  service_limits?: OCILimitItem[];
   idle_cpu_p95: number | null;
   idle_ram_p95: number | null;
   idle_safe: boolean;
@@ -303,6 +337,7 @@ export interface HubSettingsPayload {
   alert_disk_warn: number;
   alert_disk_crit: number;
   alert_ssl_days: number;
+  alert_ssh_login?: boolean;
   has_password_override?: boolean;
   two_fa_enabled?: boolean;
   telegram_configured?: boolean;
@@ -310,6 +345,32 @@ export interface HubSettingsPayload {
   push_supported?: boolean;
   push_subscriptions?: number;
   demo_mode?: boolean;
+}
+
+export interface WebhookConfig {
+  id: number;
+  name: string;
+  provider: 'discord' | 'slack' | 'ntfy' | 'generic' | string;
+  url: string;
+  enabled: boolean;
+  created_ts: number;
+}
+
+export interface MaintenanceWindow {
+  id: number;
+  scope: string;
+  reason: string;
+  starts_at: number;
+  ends_at: number;
+  created_by: string;
+}
+
+export interface IncidentMetrics {
+  active_count: number;
+  resolved_30d_count: number;
+  avg_mttr_sec: number;
+  longest_sec: number;
+  active_silences: number;
 }
 
 export interface OverviewPayload {
@@ -332,6 +393,8 @@ export interface OverviewPayload {
   nodes: OverviewNode[];
   probes: ProbeView[];
   alerts: AlertRecord[];
+  maintenance?: MaintenanceWindow[];
+  incident_metrics?: IncidentMetrics;
   recent_audit?: AuditRecord[];
 }
 

@@ -140,7 +140,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     {
       id: 'nav-settings',
       group: L('Operations', 'Operasional'),
-      label: L('Settings — Password, Thresholds, Web Push, Backup & Debug', 'Pengaturan — Kata Sandi, Ambang Alert, Web Push, Backup & Debug'),
+      label: L('Settings — Password, Alert Rules, Webhooks, Web Push & Backup', 'Pengaturan — Kata Sandi, Batas Alert, Webhook, Web Push & Backup'),
       hint: L('Operations', 'Operasional'),
       icon: <Settings className="h-4 w-4 text-sky-400" />,
       run: () => onNavigate('settings'),

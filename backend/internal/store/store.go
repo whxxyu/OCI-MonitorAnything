@@ -182,6 +182,25 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 	user_agent TEXT NOT NULL DEFAULT '',
 	created_ts INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS webhooks (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT NOT NULL,
+	provider TEXT NOT NULL DEFAULT 'generic',
+	url TEXT NOT NULL,
+	enabled INTEGER NOT NULL DEFAULT 1,
+	created_ts INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS maintenance_windows (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	scope TEXT NOT NULL DEFAULT 'all',
+	reason TEXT NOT NULL DEFAULT '',
+	starts_at INTEGER NOT NULL,
+	ends_at INTEGER NOT NULL,
+	created_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_maint_ends ON maintenance_windows(ends_at);
 `
 	if _, err := s.db.Exec(schema); err != nil {
 		return err
@@ -894,4 +913,178 @@ func (s *Store) CountPushSubscriptions() int {
 	var n int
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM push_subscriptions`).Scan(&n)
 	return n
+}
+
+/* ===========================
+   Webhooks (Discord / Slack / ntfy / Generic)
+   =========================== */
+
+func (s *Store) ListWebhooks() ([]protocol.WebhookConfig, error) {
+	rows, err := s.db.Query(`SELECT id, name, provider, url, enabled, created_ts FROM webhooks ORDER BY id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]protocol.WebhookConfig, 0)
+	for rows.Next() {
+		var w protocol.WebhookConfig
+		var en int
+		if err := rows.Scan(&w.ID, &w.Name, &w.Provider, &w.URL, &en, &w.CreatedTS); err != nil {
+			return nil, err
+		}
+		w.Enabled = en != 0
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetWebhook(id int64) (*protocol.WebhookConfig, error) {
+	var w protocol.WebhookConfig
+	var en int
+	err := s.db.QueryRow(`SELECT id, name, provider, url, enabled, created_ts FROM webhooks WHERE id=?`, id).
+		Scan(&w.ID, &w.Name, &w.Provider, &w.URL, &en, &w.CreatedTS)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+	w.Enabled = en != 0
+	return &w, nil
+}
+
+func (s *Store) CreateWebhook(w protocol.WebhookConfig) (int64, error) {
+	en := 0
+	if w.Enabled {
+		en = 1
+	}
+	res, err := s.db.Exec(
+		`INSERT INTO webhooks(name, provider, url, enabled, created_ts) VALUES(?,?,?,?,?)`,
+		w.Name, w.Provider, w.URL, en, time.Now().Unix(),
+	)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (s *Store) DeleteWebhook(id int64) error {
+	_, err := s.db.Exec(`DELETE FROM webhooks WHERE id=?`, id)
+	return err
+}
+
+func (s *Store) SetWebhookEnabled(id int64, enabled bool) error {
+	en := 0
+	if enabled {
+		en = 1
+	}
+	_, err := s.db.Exec(`UPDATE webhooks SET enabled=? WHERE id=?`, en, id)
+	return err
+}
+
+/* ===========================
+   Maintenance / Alert Silence Windows
+   =========================== */
+
+func (s *Store) CreateMaintenanceWindow(scope, reason string, startsAt, endsAt int64, createdBy string) (int64, error) {
+	res, err := s.db.Exec(
+		`INSERT INTO maintenance_windows(scope, reason, starts_at, ends_at, created_by) VALUES(?,?,?,?,?)`,
+		scope, reason, startsAt, endsAt, createdBy,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (s *Store) DeleteMaintenanceWindow(id int64) error {
+	_, err := s.db.Exec(`DELETE FROM maintenance_windows WHERE id=?`, id)
+	return err
+}
+
+func (s *Store) ListActiveMaintenanceWindows() ([]protocol.MaintenanceWindow, error) {
+	now := time.Now().Unix()
+	_, _ = s.db.Exec(`DELETE FROM maintenance_windows WHERE ends_at < ?`, now-86400)
+	rows, err := s.db.Query(`
+SELECT id, scope, reason, starts_at, ends_at, created_by
+FROM maintenance_windows
+WHERE ends_at > ?
+ORDER BY ends_at ASC`, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]protocol.MaintenanceWindow, 0)
+	for rows.Next() {
+		var m protocol.MaintenanceWindow
+		if err := rows.Scan(&m.ID, &m.Scope, &m.Reason, &m.StartsAt, &m.EndsAt, &m.CreatedBy); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) IsUnderMaintenance(nodeID string) (bool, *protocol.MaintenanceWindow) {
+	now := time.Now().Unix()
+	var m protocol.MaintenanceWindow
+	err := s.db.QueryRow(`
+SELECT id, scope, reason, starts_at, ends_at, created_by
+FROM maintenance_windows
+WHERE starts_at <= ? AND ends_at > ? AND (scope = 'all' OR scope = ?)
+ORDER BY ends_at DESC LIMIT 1`, now, now, nodeID).Scan(
+		&m.ID, &m.Scope, &m.Reason, &m.StartsAt, &m.EndsAt, &m.CreatedBy,
+	)
+	if err != nil {
+		return false, nil
+	}
+	return true, &m
+}
+
+/* ===========================
+   Incident Timeline & MTTR Metrics
+   =========================== */
+
+func (s *Store) SeedDemoAlert(ruleKey, severity, nodeID, source, title, detail string, startTS, resolvedTS int64) error {
+	_, err := s.db.Exec(`
+INSERT INTO alerts(rule_key, ts, updated_ts, severity, node_id, source, title, detail, status, resolved_at, notified)
+VALUES(?,?,?,?,?,?,?,?,'resolved',?,1)`,
+		ruleKey, startTS, resolvedTS, severity, nodeID, source, title, detail, resolvedTS,
+	)
+	return err
+}
+
+func (s *Store) ComputeIncidentMetrics() protocol.IncidentMetrics {
+	now := time.Now().Unix()
+	since30d := now - 30*86400
+	var out protocol.IncidentMetrics
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM alerts WHERE status IN ('active','acknowledged')`).Scan(&out.ActiveCount)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM maintenance_windows WHERE starts_at <= ? AND ends_at > ?`, now, now).Scan(&out.ActiveSilences)
+
+	rows, err := s.db.Query(`
+SELECT ts, resolved_at FROM alerts
+WHERE status='resolved' AND resolved_at IS NOT NULL AND resolved_at >= ts AND ts >= ?`, since30d)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	var sumSec int64
+	for rows.Next() {
+		var startTS, resTS int64
+		if err := rows.Scan(&startTS, &resTS); err == nil {
+			dur := resTS - startTS
+			if dur < 1 {
+				dur = 1
+			}
+			out.Resolved30dCount++
+			sumSec += dur
+			if dur > out.LongestSec {
+				out.LongestSec = dur
+			}
+		}
+	}
+	if out.Resolved30dCount > 0 {
+		out.AvgMTTRSec = sumSec / int64(out.Resolved30dCount)
+	}
+	return out
 }

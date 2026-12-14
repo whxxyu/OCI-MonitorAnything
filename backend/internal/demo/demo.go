@@ -185,6 +185,34 @@ func Seed(st *store.Store, nodeCount int) []protocol.NodeMeta {
 			BudgetWritable: true,
 			Source:         "demo",
 			Status:         "ok",
+			Compartments: []protocol.CompartmentInfo{
+				{ID: sp.Tenancy, Name: "root", Instances: 1, Volumes: 1},
+				{ID: sp.Comp + "b", Name: "production-apps", Instances: 0, Volumes: i % 2},
+			},
+			OrphanVolumes: func() []protocol.OrphanVolume {
+				if i == 0 {
+					return []protocol.OrphanVolume{
+						{
+							ID:                 "ocid1.volume.oc1.phx.exampledemoorphan00001",
+							Name:               "vol-old-pg-backup",
+							Type:               "block",
+							SizeGB:             50,
+							AvailabilityDomain: "Uocm:PHX-AD-1",
+							CompartmentName:    "root",
+							CreatedAt:          today.AddDate(0, 0, -14).Format("2006-01-02"),
+						},
+					}
+				}
+				return nil
+			}(),
+			ServiceLimits: []protocol.OCILimitItem{
+				{Service: "compute", Name: "Ampere A1 OCPU", LimitName: "standard-a1-core-count", Used: 4, Limit: 4, Available: 0, Unit: "OCPU"},
+				{Service: "compute", Name: "Ampere A1 Memory", LimitName: "standard-a1-memory-count", Used: 24, Limit: 24, Available: 0, Unit: "GB"},
+				{Service: "compute", Name: "AMD E2.1.Micro", LimitName: "standard-e2-micro-core-count", Used: 0, Limit: 2, Available: 2, Unit: "VM"},
+				{Service: "block-storage", Name: "Block & Boot Storage", LimitName: "total-storage-gb", Used: 200, Limit: 200, Available: 0, Unit: "GB"},
+				{Service: "vcn", Name: "Virtual Cloud Networks", LimitName: "vcn-count", Used: 1, Limit: 50, Available: 49, Unit: "VCN"},
+				{Service: "vcn", Name: "Reserved Public IPs", LimitName: "reserved-public-ip-count", Used: 1, Limit: 5, Available: 4, Unit: "IP"},
+			},
 			Budgets: []protocol.BudgetItem{
 				{
 					Name:           "oci-monitor-anything-free-guard",
@@ -269,6 +297,16 @@ func Seed(st *store.Store, nodeCount int) []protocol.NodeMeta {
 	_ = st.InsertAudit("admin", "203.0.113.5", "auth.login", "panel", "ok", "demo session started")
 	_ = st.InsertAudit("scheduler", "local", "ops.daily_briefing", "telegram", "ok", "08:00 daily report delivered")
 	_ = st.InsertAudit("admin", "203.0.113.5", "finops.budget", metas[0].ID, "ok", "guard $0.01 verified")
+
+	// Seed 2 historical resolved demo incidents so Incident Timeline & MTTR metrics render immediately in --demo
+	_ = st.SeedDemoAlert("svc_down:"+metas[0].ID+":nginx.service", "critical", metas[0].ID, "systemd",
+		"Service stopped: nginx.service on "+metas[0].ID,
+		"Unit nginx.service detected as failed (auto-recovered after config reload)",
+		now-6*3600, now-6*3600+195)
+	_ = st.SeedDemoAlert("ram_high:"+metas[len(metas)-1].ID, "warning", metas[len(metas)-1].ID, "memory",
+		"High RAM usage on "+metas[len(metas)-1].ID+" (91.4%)",
+		"Memory peaked at 91.4% during scheduled container backup",
+		now-2*86400, now-2*86400+420)
 	return metas
 }
 
@@ -326,9 +364,25 @@ func BuildLiveSample(meta protocol.NodeMeta, idx int, tick int) (protocol.Metric
 		{Unit: "oci-monitor-anything-agent.service", DisplayName: "OCI-MonitorAnything Agent", ActiveState: "active", SubState: "running", LoadState: "loaded", MemoryBytes: 24 * 1024 * 1024, MainPID: 2140, UptimeSec: m.UptimeSec, CanControl: false},
 	}
 
+	activeSSH := []protocol.SSHSession{}
+	if idx == 0 {
+		activeSSH = []protocol.SSHSession{
+			{
+				User:        "ubuntu",
+				TTY:         "pts/0",
+				LoginTime:   "19:42",
+				From:        "198.51.100.24",
+				Country:     "Singapore",
+				CountryCode: "SG",
+				City:        "Singapore",
+				ISP:         "Example Transit",
+			},
+		}
+	}
+
 	sec := protocol.SecuritySnapshot{
 		TS:             time.Now().Unix(),
-		ActiveSSH:      []protocol.SSHSession{},
+		ActiveSSH:      activeSSH,
 		FailedSSH24h:   14 + idx*9,
 		Fail2BanStatus: "active",
 		Fail2BanBanned: 3 + idx*2,

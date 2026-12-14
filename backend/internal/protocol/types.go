@@ -88,10 +88,14 @@ type ContainerInfo struct {
 }
 
 type SSHSession struct {
-	User      string `json:"user"`
-	TTY       string `json:"tty"`
-	LoginTime string `json:"login_time"`
-	From      string `json:"from"`
+	User        string `json:"user"`
+	TTY         string `json:"tty"`
+	LoginTime   string `json:"login_time"`
+	From        string `json:"from"`
+	Country     string `json:"country,omitempty"`
+	CountryCode string `json:"country_code,omitempty"`
+	City        string `json:"city,omitempty"`
+	ISP         string `json:"isp,omitempty"`
 }
 
 type PortInfo struct {
@@ -160,36 +164,66 @@ type FinOpsSection struct {
 	Note    string             `json:"note"`
 }
 
+type CompartmentInfo struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Instances int    `json:"instances"`
+	Volumes   int    `json:"volumes"`
+}
+
+type OrphanVolume struct {
+	ID                 string `json:"id"`
+	Name               string `json:"name"`
+	Type               string `json:"type"` // "block" | "boot"
+	SizeGB             int64  `json:"size_gb"`
+	AvailabilityDomain string `json:"availability_domain,omitempty"`
+	CompartmentName    string `json:"compartment_name,omitempty"`
+	CreatedAt          string `json:"created_at,omitempty"`
+}
+
+type OCILimitItem struct {
+	Service   string  `json:"service"`
+	Name      string  `json:"name"`
+	LimitName string  `json:"limit_name"`
+	Used      float64 `json:"used"`
+	Limit     float64 `json:"limit"`
+	Available float64 `json:"available"`
+	Unit      string  `json:"unit"`
+}
+
 type FinOpsSnapshot struct {
-	NodeID         string          `json:"node_id"`
-	TS             int64           `json:"ts"`
-	Region         string          `json:"region"`
-	Account        string          `json:"account"`
-	AccountSource  string          `json:"account_source,omitempty"` // "manual" | "limits-api" | "auto-capacity" | "auto-regions" | "auto-spend" | "auto-default"
-	Currency       string          `json:"currency"`
-	CostYesterday  float64         `json:"cost_yesterday"`
-	CostMTD        float64         `json:"cost_mtd"`
-	CostSeries     []DailyCost     `json:"cost_series"`
-	Budgets        []BudgetItem    `json:"budgets"`
-	Sections       []FinOpsSection `json:"sections"`
-	IdleCPUP95     *float64        `json:"idle_cpu_p95"`
-	IdleRAMP95     *float64        `json:"idle_ram_p95"`
-	IdleSafe       bool            `json:"idle_safe"`
-	OCPUUsed       float64         `json:"ocpu_used"`
-	OCPULimit      float64         `json:"ocpu_limit"`
-	RAMGBUsed      float64         `json:"ram_gb_used"`
-	RAMGBLimit     float64         `json:"ram_gb_limit"`
-	StorageUsedGB  float64         `json:"storage_used_gb"`
-	StorageLimitGB float64         `json:"storage_limit_gb"`
-	EgressUsedGB   float64         `json:"egress_used_gb"`
-	EgressLimitGB  float64         `json:"egress_limit_gb"`
-	Alerts         []string        `json:"alerts"`
-	Errors         []string        `json:"errors"`
-	Status         string          `json:"status"`
-	ErrorMsg       string          `json:"error_msg,omitempty"`
-	IAMConfigured  bool            `json:"iam_configured"`
-	BudgetWritable bool            `json:"budget_writable"`
-	Source         string          `json:"source,omitempty"` // "oci-sdk" | "demo" | "no-iam"
+	NodeID         string            `json:"node_id"`
+	TS             int64             `json:"ts"`
+	Region         string            `json:"region"`
+	Account        string            `json:"account"`
+	AccountSource  string            `json:"account_source,omitempty"` // "manual" | "limits-api" | "auto-capacity" | "auto-regions" | "auto-spend" | "auto-default"
+	Currency       string            `json:"currency"`
+	CostYesterday  float64           `json:"cost_yesterday"`
+	CostMTD        float64           `json:"cost_mtd"`
+	CostSeries     []DailyCost       `json:"cost_series"`
+	Budgets        []BudgetItem      `json:"budgets"`
+	Sections       []FinOpsSection   `json:"sections"`
+	Compartments   []CompartmentInfo `json:"compartments,omitempty"`
+	OrphanVolumes  []OrphanVolume    `json:"orphan_volumes,omitempty"`
+	ServiceLimits  []OCILimitItem    `json:"service_limits,omitempty"`
+	IdleCPUP95     *float64          `json:"idle_cpu_p95"`
+	IdleRAMP95     *float64          `json:"idle_ram_p95"`
+	IdleSafe       bool              `json:"idle_safe"`
+	OCPUUsed       float64           `json:"ocpu_used"`
+	OCPULimit      float64           `json:"ocpu_limit"`
+	RAMGBUsed      float64           `json:"ram_gb_used"`
+	RAMGBLimit     float64           `json:"ram_gb_limit"`
+	StorageUsedGB  float64           `json:"storage_used_gb"`
+	StorageLimitGB float64           `json:"storage_limit_gb"`
+	EgressUsedGB   float64           `json:"egress_used_gb"`
+	EgressLimitGB  float64           `json:"egress_limit_gb"`
+	Alerts         []string          `json:"alerts"`
+	Errors         []string          `json:"errors"`
+	Status         string            `json:"status"`
+	ErrorMsg       string            `json:"error_msg,omitempty"`
+	IAMConfigured  bool              `json:"iam_configured"`
+	BudgetWritable bool              `json:"budget_writable"`
+	Source         string            `json:"source,omitempty"` // "oci-sdk" | "demo" | "no-iam"
 }
 
 type RPCUpsertBudgetRequest struct {
@@ -371,4 +405,30 @@ type AppConfigPublic struct {
 	LatestVersion      string `json:"latest_version,omitempty"`
 	UpdateAvailable    bool   `json:"update_available,omitempty"`
 	ReleaseURL         string `json:"release_url,omitempty"`
+}
+
+type WebhookConfig struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Provider  string `json:"provider"` // "discord" | "slack" | "ntfy" | "generic"
+	URL       string `json:"url"`
+	Enabled   bool   `json:"enabled"`
+	CreatedTS int64  `json:"created_ts"`
+}
+
+type MaintenanceWindow struct {
+	ID        int64  `json:"id"`
+	Scope     string `json:"scope"` // "all" or node_id
+	Reason    string `json:"reason"`
+	StartsAt  int64  `json:"starts_at"`
+	EndsAt    int64  `json:"ends_at"`
+	CreatedBy string `json:"created_by"`
+}
+
+type IncidentMetrics struct {
+	ActiveCount      int   `json:"active_count"`
+	Resolved30dCount int   `json:"resolved_30d_count"`
+	AvgMTTRSec       int64 `json:"avg_mttr_sec"`
+	LongestSec       int64 `json:"longest_sec"`
+	ActiveSilences   int   `json:"active_silences"`
 }

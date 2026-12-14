@@ -202,6 +202,7 @@ func (h *Hub) handleSettingsFull(w http.ResponseWriter, r *http.Request, user st
 			"alert_disk_warn":       th.DiskWarn,
 			"alert_disk_crit":       th.DiskCrit,
 			"alert_ssl_days":        th.SSLDays,
+			"alert_ssh_login":       h.alerts.SSHAlertEnabled(),
 			"has_password_override": h.auth.HasPasswordOverride(),
 			"two_fa_enabled":        h.is2FAEnabled(),
 			"telegram_configured":   h.alerts.TelegramConfigured(),
@@ -223,6 +224,7 @@ func (h *Hub) handleSettingsFull(w http.ResponseWriter, r *http.Request, user st
 			AlertDiskWarn      *float64 `json:"alert_disk_warn"`
 			AlertDiskCrit      *float64 `json:"alert_disk_crit"`
 			AlertSSLDays       *int     `json:"alert_ssl_days"`
+			AlertSSHLogin      *bool    `json:"alert_ssh_login"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid payload"})
@@ -288,6 +290,10 @@ func (h *Hub) handleSettingsFull(w http.ResponseWriter, r *http.Request, user st
 		th = alert.NormalizeThresholds(th)
 
 		if h.cfg.DemoMode {
+			sshEn := h.alerts.SSHAlertEnabled()
+			if body.AlertSSHLogin != nil {
+				sshEn = *body.AlertSSHLogin
+			}
 			writeJSON(w, http.StatusOK, map[string]interface{}{
 				"ok":                   true,
 				"simulated":            true,
@@ -301,6 +307,7 @@ func (h *Hub) handleSettingsFull(w http.ResponseWriter, r *http.Request, user st
 				"alert_disk_warn":      th.DiskWarn,
 				"alert_disk_crit":      th.DiskCrit,
 				"alert_ssl_days":       th.SSLDays,
+				"alert_ssh_login":      sshEn,
 				"message":              telegram.L("Demo mode: settings update simulated (not persisted on public demo)", "Mode demo: perubahan pengaturan disimulasikan (tidak disimpan di demo publik)"),
 			})
 			return
@@ -354,10 +361,18 @@ func (h *Hub) handleSettingsFull(w http.ResponseWriter, r *http.Request, user st
 			_ = h.store.SetSetting("alert_ssl_days", strconv.Itoa(th.SSLDays))
 			h.alerts.SetThresholds(th)
 		}
+		if body.AlertSSHLogin != nil {
+			if *body.AlertSSHLogin {
+				_ = h.store.SetSetting("alert_ssh_login", "1")
+			} else {
+				_ = h.store.SetSetting("alert_ssh_login", "0")
+			}
+			h.alerts.SetSSHAlertEnabled(*body.AlertSSHLogin)
+		}
 
 		h.recordAudit(user, auth.ClientIP(r), "settings.update", "hub", "ok",
-			fmt.Sprintf("app=%s tz=%s lang=%s digest=%02d(%v) ram=%.0f/%.0f disk=%.0f/%.0f ssl=%dd",
-				appName, tzName, telegram.GetConfig().Lang, hr, en, th.RAMWarn, th.RAMCrit, th.DiskWarn, th.DiskCrit, th.SSLDays))
+			fmt.Sprintf("app=%s tz=%s lang=%s digest=%02d(%v) ram=%.0f/%.0f disk=%.0f/%.0f ssl=%dd ssh=%v",
+				appName, tzName, telegram.GetConfig().Lang, hr, en, th.RAMWarn, th.RAMCrit, th.DiskWarn, th.DiskCrit, th.SSLDays, h.alerts.SSHAlertEnabled()))
 
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"ok":                   true,
@@ -371,6 +386,7 @@ func (h *Hub) handleSettingsFull(w http.ResponseWriter, r *http.Request, user st
 			"alert_disk_warn":      th.DiskWarn,
 			"alert_disk_crit":      th.DiskCrit,
 			"alert_ssl_days":       th.SSLDays,
+			"alert_ssh_login":      h.alerts.SSHAlertEnabled(),
 			"message":              telegram.L("Settings saved successfully", "Pengaturan berhasil disimpan"),
 		})
 

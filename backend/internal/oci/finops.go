@@ -262,19 +262,23 @@ func (c *Collector) Collect(ctx context.Context) protocol.FinOpsSnapshot {
 		}
 	}()
 
-	// 1b. Account Tier Signals: OCI Limits API (if permitted) + Subscribed Regions
+	// 1b. Account Tier Signals + Live OCI Service Limits (if permitted) + Subscribed Regions
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		limOCPU, limRAM, regCnt := detectAccountTierSignals(ctx, prov, region, tenancy)
+		svcLimits := fetchServiceLimits(ctx, prov, region, tenancy)
 		mu.Lock()
 		limitA1OCPU = limOCPU
 		limitA1RAM = limRAM
 		regionCount = regCnt
+		if len(svcLimits) > 0 {
+			snap.ServiceLimits = svcLimits
+		}
 		mu.Unlock()
 	}()
 
-	// 2. Compute & Block Storage capacity across tenancy
+	// 2. Auto-discover Compartments + Compute & Block/Boot Storage + Orphan Volume Detector across tenancy
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -282,7 +286,8 @@ func (c *Collector) Collect(ctx context.Context) protocol.FinOpsSnapshot {
 		if compID == "" {
 			compID = tenancy
 		}
-		ocpu, ramGB, runOCPU, runRAM, errC := fetchComputeCapacity(ctx, prov, region, compID)
+		comps := discoverCompartments(ctx, prov, region, tenancy, compID)
+		ocpu, ramGB, runOCPU, runRAM, compInstCounts, errC := fetchComputeAcrossCompartments(ctx, prov, region, comps)
 		if errC == nil && (ocpu > 0 || ramGB > 0) {
 			mu.Lock()
 			anySuccess = true
@@ -292,13 +297,31 @@ func (c *Collector) Collect(ctx context.Context) protocol.FinOpsSnapshot {
 			runningRAM = runRAM
 			mu.Unlock()
 		}
-		diskGB, errS := fetchStorageCapacity(ctx, prov, region, tenancy, compID)
+		diskGB, orphans, compVolCounts, errS := fetchStorageAndOrphans(ctx, prov, region, tenancy, comps)
 		if errS == nil && diskGB > 0 {
 			mu.Lock()
 			anySuccess = true
 			snap.StorageUsedGB = diskGB
 			mu.Unlock()
 		}
+
+		compInfos := make([]protocol.CompartmentInfo, 0, len(comps))
+		for _, dc := range comps {
+			ci := compInstCounts[dc.ID]
+			cv := compVolCounts[dc.ID]
+			if dc.ID == tenancy || dc.ID == compID || ci > 0 || cv > 0 {
+				compInfos = append(compInfos, protocol.CompartmentInfo{
+					ID:        dc.ID,
+					Name:      dc.Name,
+					Instances: ci,
+					Volumes:   cv,
+				})
+			}
+		}
+		mu.Lock()
+		snap.Compartments = compInfos
+		snap.OrphanVolumes = orphans
+		mu.Unlock()
 	}()
 
 	// 3. Monitoring API: Egress MTD + 7d p95 Idle Reclaim Guardrail

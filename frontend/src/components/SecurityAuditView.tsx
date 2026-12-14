@@ -3,10 +3,13 @@ import QRCode from 'qrcode'
 import {
   ArrowRight,
   Bell,
+  BellOff,
   Check,
   CheckCircle2,
   ClipboardList,
+  Clock,
   Copy,
+  Globe,
   KeyRound,
   RefreshCw,
   Search,
@@ -17,7 +20,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import type { AlertRecord, AuditRecord, OverviewNode } from '../types'
+import type { AlertRecord, AuditRecord, IncidentMetrics, MaintenanceWindow, OverviewNode } from '../types'
 import { api } from '../lib/api'
 import { fmtDateTime, fmtRelative } from '../lib/format'
 import { useI18n } from '../lib/i18n'
@@ -26,9 +29,12 @@ import { usePrivacy } from '../lib/privacy'
 interface SecurityAuditViewProps {
   nodes: OverviewNode[]
   alerts: AlertRecord[]
+  maintenance?: MaintenanceWindow[]
+  incidentMetrics?: IncidentMetrics
   selectedNodeId: string
   onSelectNode: (id: string) => void
   onUpdated: () => void
+  onNotify?: (msg: string) => void
   onOpenNetwork: () => void
 }
 
@@ -55,16 +61,30 @@ function formatPastDetail(detail: string): string {
     .replace(/\bstate is\b/gi, 'was')
 }
 
+function fmtSecondsHuman(sec: number, L: (en: string, id: string) => string): string {
+  if (!sec || sec <= 0) return '—'
+  if (sec < 60) return `${sec}${L('s', 'd')}`
+  const mins = Math.floor(sec / 60)
+  const rem = sec % 60
+  if (mins < 60) return rem > 0 ? `${mins}${L('m', 'm')} ${rem}${L('s', 'd')}` : `${mins}${L('m', 'm')}`
+  const hrs = Math.floor(mins / 60)
+  const rmins = mins % 60
+  return rmins > 0 ? `${hrs}${L('h', 'j')} ${rmins}${L('m', 'm')}` : `${hrs}${L('h', 'j')}`
+}
+
 export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
   nodes,
   alerts,
+  maintenance = [],
+  incidentMetrics,
   selectedNodeId,
   onSelectNode,
   onUpdated,
+  onNotify,
   onOpenNetwork,
 }) => {
   const { L } = useI18n()
-  const { maskIP, maskTarget } = usePrivacy()
+  const { masked, maskIP, maskTarget } = usePrivacy()
   const activeId = selectedNodeId || nodes[0]?.id || ''
   const secNode = nodes.find((n) => n.id === activeId) || nodes[0]
   const sec = secNode?.live?.security
@@ -72,6 +92,11 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
   const [alertFilter, setAlertFilter] = useState<'active' | 'resolved' | 'all'>('active')
   const [confirmClear, setConfirmClear] = useState(false)
   const [clearingResolved, setClearingResolved] = useState(false)
+  const [maintOpen, setMaintOpen] = useState(false)
+  const [maintScope, setMaintScope] = useState('all')
+  const [maintMins, setMaintMins] = useState(60)
+  const [maintReason, setMaintReason] = useState('')
+  const [maintBusy, setMaintBusy] = useState(false)
   const [audit, setAudit] = useState<AuditRecord[]>([])
   const [auditLoading, setAuditLoading] = useState(false)
   const [auditSearch, setAuditSearch] = useState('')
@@ -188,6 +213,38 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
   const activeIncidents = alerts.filter((a) => a.status !== 'resolved').length
   const resolvedCount = alerts.length - activeIncidents
   const anyReboot = nodes.some((n) => n.live?.security?.reboot_required)
+
+  const handleStartMaintenance = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setMaintBusy(true)
+    try {
+      const res = await api.createMaintenance({
+        scope: maintScope,
+        duration_minutes: maintMins,
+        reason: maintReason.trim(),
+      })
+      setMaintOpen(false)
+      setMaintReason('')
+      onNotify?.(res.message || L('Maintenance silence started.', 'Mode maintenance aktif.'))
+      onUpdated()
+      loadAudit()
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : L('Failed to start maintenance', 'Gagal memulai mode maintenance'))
+    } finally {
+      setMaintBusy(false)
+    }
+  }
+
+  const handleEndMaintenance = async (id: number) => {
+    try {
+      const res = await api.deleteMaintenance(id)
+      onNotify?.(res.message || L('Maintenance silence ended.', 'Mode maintenance diakhiri.'))
+      onUpdated()
+      loadAudit()
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : L('Failed to end maintenance', 'Gagal mengakhiri maintenance'))
+    }
+  }
 
   const handleClearResolved = async () => {
     setClearingResolved(true)
@@ -338,23 +395,36 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
         </div>
       </section>
 
-      {/* 2. Alert Engine & Incident History */}
+      {/* 2. Alert Engine, MTTR Analytics & Maintenance Silence */}
       <section className="aurora-card rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
               <Bell className="h-4 w-4 text-sky-400" />
-              {L('System Alerts', 'Peringatan Sistem')}
+              {L('Incident Timeline & Alerts', 'Riwayat Insiden & Alert')}
             </h3>
             <p className="text-xs font-mono text-[var(--text-muted)] mt-0.5">
               {L(
-                'Monitored: Spend >$0 · Node Offline · RAM/Disk · Service Down · SSL ≤14d · Idle <20%',
-                'Dipantau: Biaya >$0 · Server Offline · RAM/Disk · Layanan Mati · SSL ≤14 hr · Idle <20%'
+                'Monitored: Spend >$0 · Offline · RAM/Disk · Service/Docker · SSL · Idle · Unattached Vol · SSH',
+                'Dipantau: Biaya >$0 · Offline · RAM/Disk · Layanan/Docker · SSL · Idle · Volume Tak Terpasang · SSH'
               )}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMaintOpen((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
+                maintenance.length > 0 || maintOpen
+                  ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                  : 'aurora-elevated border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-sky-300'
+              }`}
+            >
+              <BellOff className="h-3 w-3" />
+              {L('Silence / Maintenance', 'Mode Senyap')}
+            </button>
+
             <div className="inline-flex p-0.5 rounded-lg aurora-elevated text-[11px] font-mono">
               {(
                 [
@@ -388,6 +458,134 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
             )}
           </div>
         </div>
+
+        {/* MTTR & Incident Reliability Rail */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono">
+          <div className="aurora-elevated rounded-xl px-3 py-2.5">
+            <div className="text-[10px] uppercase text-[var(--text-muted)]">{L('Active Now', 'Aktif')}</div>
+            <div className={`text-sm font-bold mt-0.5 tabular ${activeIncidents > 0 ? 'text-amber-400' : 'text-[var(--text-primary)]'}`}>
+              {activeIncidents}
+            </div>
+          </div>
+          <div className="aurora-elevated rounded-xl px-3 py-2.5">
+            <div className="text-[10px] uppercase text-[var(--text-muted)]">{L('Resolved (30d)', 'Teratasi (30h)')}</div>
+            <div className="text-sm font-bold text-sky-300 mt-0.5 tabular">
+              {incidentMetrics?.resolved_30d_count ?? resolvedCount}
+            </div>
+          </div>
+          <div className="aurora-elevated rounded-xl px-3 py-2.5">
+            <div className="text-[10px] uppercase text-[var(--text-muted)]">{L('Avg MTTR', 'Rata-rata MTTR')}</div>
+            <div className="text-sm font-bold text-cyan-400 mt-0.5 tabular">
+              {fmtSecondsHuman(incidentMetrics?.avg_mttr_sec ?? 0, L)}
+            </div>
+          </div>
+          <div className="aurora-elevated rounded-xl px-3 py-2.5">
+            <div className="text-[10px] uppercase text-[var(--text-muted)]">{L('Silence Windows', 'Mode Senyap')}</div>
+            <div className={`text-sm font-bold mt-0.5 tabular ${maintenance.length > 0 ? 'text-amber-300' : 'text-[var(--text-secondary)]'}`}>
+              {maintenance.length > 0 ? `${maintenance.length} ${L('Active', 'Aktif')}` : L('Off', 'Mati')}
+            </div>
+          </div>
+        </div>
+
+        {/* Active Maintenance Silence Banners */}
+        {maintenance.length > 0 && (
+          <div className="space-y-2">
+            {maintenance.map((m) => {
+              const remMin = Math.max(1, Math.ceil((m.ends_at - Math.floor(Date.now() / 1000)) / 60))
+              return (
+                <div
+                  key={m.id}
+                  className="rounded-xl px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-xs font-mono"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Clock className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                    <span className="text-amber-200 font-semibold">
+                      {m.scope === 'all' ? L('All Servers', 'Semua Server') : m.scope}
+                    </span>
+                    <span className="text-[var(--text-secondary)] truncate">· {m.reason}</span>
+                    <span className="text-amber-300 shrink-0">
+                      ({remMin} {L('min left', 'mnt lagi')})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleEndMaintenance(m.id)}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-[11px] cursor-pointer shrink-0"
+                  >
+                    {L('End Now', 'Akhiri')}
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {/* Quick Maintenance Silence Creator */}
+        {maintOpen && (
+          <form
+            onSubmit={handleStartMaintenance}
+            className="aurora-elevated rounded-xl p-3.5 border border-amber-500/25 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[var(--text-primary)]">
+                {L('Silence Outbound Alerts During Maintenance', 'Jeda Notifikasi Alert Saat Maintenance')}
+              </span>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                {L('Incidents still appear here, but Telegram / Push / Webhooks stay quiet.', 'Insiden tetap tercatat di sini, tapi Telegram / Push / Webhook dijeda.')}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <select
+                value={maintScope}
+                onChange={(e) => setMaintScope(e.target.value)}
+                className="sm:col-span-3 px-2.5 py-1.5 rounded-lg text-xs font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
+              >
+                <option value="all">{L('All Servers', 'Semua Server')}</option>
+                {nodes.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.id}
+                  </option>
+                ))}
+              </select>
+              <div className="sm:col-span-4 flex items-center gap-1">
+                {[
+                  [30, '30m'],
+                  [60, '1h'],
+                  [120, '2h'],
+                  [360, '6h'],
+                  [1440, '24h'],
+                ].map(([m, lbl]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setMaintMins(m as number)}
+                    className={`flex-1 py-1.5 rounded-lg text-[11px] font-mono border cursor-pointer ${
+                      maintMins === m
+                        ? 'bg-amber-500/18 border-amber-400/40 text-amber-200'
+                        : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={maintReason}
+                onChange={(e) => setMaintReason(e.target.value)}
+                placeholder={L('Reason (e.g. apt upgrade & reboot)', 'Alasan (mis. update kernel & reboot)')}
+                className="sm:col-span-3 px-2.5 py-1.5 rounded-lg text-xs font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-amber-400"
+              />
+              <button
+                type="submit"
+                disabled={maintBusy}
+                className="sm:col-span-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer disabled:opacity-50"
+              >
+                {maintBusy ? '...' : L('Silence', 'Aktifkan')}
+              </button>
+            </div>
+          </form>
+        )}
 
         {filteredAlerts.length === 0 ? (
           <div className="rounded-xl p-4 aurora-elevated flex items-center gap-3 text-xs text-[var(--text-secondary)]">
@@ -544,17 +742,32 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
                   {L('No active SSH sessions right now.', 'Tidak ada sesi SSH aktif saat ini.')}
                 </div>
               ) : (
-                sec.active_ssh.map((s, i) => (
-                  <div
-                    key={i}
-                    className="aurora-elevated rounded-xl px-3.5 py-2.5 text-xs font-mono flex items-center justify-between gap-2"
-                  >
-                    <span className="truncate">
-                      <strong className="text-cyan-400">{s.user}</strong> · {s.tty} · {maskIP(s.from || 'local')}
-                    </span>
-                    <span className="text-[var(--text-muted)] shrink-0">{s.login_time}</span>
-                  </div>
-                ))
+                sec.active_ssh.map((s, i) => {
+                  const geoLabel = s.city && s.country_code
+                    ? `${s.city}, ${s.country_code}`
+                    : s.country || s.country_code || ''
+                  return (
+                    <div
+                      key={i}
+                      className="aurora-elevated rounded-xl px-3.5 py-2.5 text-xs font-mono flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="truncate">
+                          <strong className="text-cyan-400">{s.user}</strong> · {s.tty} · {maskIP(s.from || 'local')}
+                        </div>
+                        {geoLabel && (
+                          <div className="text-[10.5px] text-sky-300/90 flex items-center gap-1 truncate">
+                            <Globe className="h-3 w-3 shrink-0" />
+                            <span>
+                              {masked ? '•••, ••' : `${geoLabel}${s.isp ? ` · ${s.isp}` : ''}`}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <span className="text-[var(--text-muted)] shrink-0">{s.login_time}</span>
+                    </div>
+                  )
+                })
               )}
             </div>
           </div>

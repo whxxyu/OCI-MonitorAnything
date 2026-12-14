@@ -28,10 +28,12 @@ import (
 	"oci-monitor-anything/internal/auth"
 	"oci-monitor-anything/internal/config"
 	"oci-monitor-anything/internal/demo"
+	"oci-monitor-anything/internal/geoip"
 	"oci-monitor-anything/internal/prober"
 	"oci-monitor-anything/internal/protocol"
 	"oci-monitor-anything/internal/store"
 	"oci-monitor-anything/internal/telegram"
+	"oci-monitor-anything/internal/webhook"
 	"oci-monitor-anything/internal/webpush"
 	"oci-monitor-anything/internal/webui"
 )
@@ -134,6 +136,8 @@ type Hub struct {
 	prober    *prober.Prober
 	tgBot     *telegram.Bot
 	webpush   *webpush.Service
+	webhooks  *webhook.Dispatcher
+	geoip     *geoip.Resolver
 	embedFS   fs.FS
 	startedAt time.Time
 
@@ -317,12 +321,17 @@ func main() {
 		}
 	}
 
+	wpDispatcher := webhook.NewDispatcher()
+	geoResolver := geoip.NewResolver(cfg.DemoMode)
+
 	hub := &Hub{
 		cfg:         cfg,
 		store:       st,
 		auth:        auth.NewManager(st, cfg.PanelUser, cfg.PanelPassword, cfg.CookieSecure),
 		alerts:      eng,
 		webpush:     wpSvc,
+		webhooks:    wpDispatcher,
+		geoip:       geoResolver,
 		embedFS:     embedFS,
 		startedAt:   time.Now(),
 		tgOwnerID:   tgOwnerID,
@@ -331,6 +340,23 @@ func main() {
 		pending:     make(map[string]chan protocol.WSMessage),
 		peerHistory: make(map[string][]float64),
 		sseClients:  make(map[chan []byte]struct{}),
+	}
+	if !cfg.DemoMode {
+		eng.SetWebhookHook(func(evType, severity, nodeID, source, title, detail string, durationSec int64) {
+			wctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+			defer cancel()
+			wpDispatcher.Broadcast(wctx, st, webhook.Event{
+				Type:        evType,
+				Severity:    severity,
+				NodeID:      nodeID,
+				Source:      source,
+				Title:       title,
+				Detail:      detail,
+				AppName:     hub.runtimeAppName(),
+				DurationSec: durationSec,
+				TS:          time.Now().Unix(),
+			})
+		})
 	}
 	hub.prober = prober.New(st, func(views []protocol.ProbeView) {
 		hub.alerts.EvaluateProbes(views)
@@ -382,6 +408,10 @@ func main() {
 	mux.HandleFunc("/api/push/subscribe", hub.requireAuth(hub.handlePushSubscribe))
 	mux.HandleFunc("/api/push/unsubscribe", hub.requireAuth(hub.handlePushUnsubscribe))
 	mux.HandleFunc("/api/push/test", hub.requireAuth(hub.handlePushTest))
+	mux.HandleFunc("/api/webhooks", hub.requireAuth(hub.handleWebhooks))
+	mux.HandleFunc("/api/webhooks/", hub.requireAuth(hub.handleWebhookItem))
+	mux.HandleFunc("/api/maintenance", hub.requireAuth(hub.handleMaintenance))
+	mux.HandleFunc("/api/maintenance/", hub.requireAuth(hub.handleMaintenanceItem))
 	mux.HandleFunc("/api/finops", hub.requireAuth(hub.handleFinOps))
 	mux.HandleFunc("/api/probes", hub.requireAuth(hub.handleProbes))
 	mux.HandleFunc("/api/probes/run", hub.requireAuth(hub.handleProbesRun))
@@ -1138,6 +1168,17 @@ func (h *Hub) handleAgentWS(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = h.store.InsertMetric(push.Metric)
 
+			var secCopy *protocol.SecuritySnapshot
+			if push.Security != nil {
+				cp := *push.Security
+				if len(cp.ActiveSSH) > 0 && h.geoip != nil {
+					gctx, gcancel := context.WithTimeout(context.Background(), 3*time.Second)
+					cp.ActiveSSH = h.geoip.EnrichSSHSessions(gctx, cp.ActiveSSH)
+					gcancel()
+				}
+				secCopy = &cp
+			}
+
 			h.liveMu.Lock()
 			c := h.ensureCacheLocked(nodeID)
 			mCopy := push.Metric
@@ -1156,14 +1197,16 @@ func (h *Hub) handleAgentWS(w http.ResponseWriter, r *http.Request) {
 			if push.Containers != nil {
 				c.Containers = push.Containers
 			}
-			if push.Security != nil {
-				secCopy := *push.Security
-				c.Security = &secCopy
+			if secCopy != nil {
+				c.Security = secCopy
 			}
 			svcsCopy := c.Services
 			containersCopy := c.Containers
 			h.liveMu.Unlock()
 
+			if secCopy != nil {
+				h.alerts.EvaluateSSH(nodeID, secCopy.ActiveSSH)
+			}
 			h.alerts.EvaluateTelemetry(nodeID, push.Metric, svcsCopy)
 			if len(containersCopy) > 0 {
 				h.alerts.EvaluateContainers(nodeID, containersCopy)
@@ -1371,6 +1414,8 @@ func (h *Hub) buildOverview() map[string]interface{} {
 	}
 
 	recentAudit, _ := h.store.ListAudit(8)
+	activeMaint, _ := h.store.ListActiveMaintenanceWindows()
+	incMetrics := h.store.ComputeIncidentMetrics()
 	h.liveMu.RLock()
 	icCopy := h.interconnect
 	h.liveMu.RUnlock()
@@ -1391,11 +1436,13 @@ func (h *Hub) buildOverview() map[string]interface{} {
 			"alerts_critical": criticalAlerts,
 			"health_score":    healthScore,
 		},
-		"interconnect": icCopy,
-		"nodes":        outNodes,
-		"probes":       probes,
-		"alerts":       alerts,
-		"recent_audit": recentAudit,
+		"interconnect":     icCopy,
+		"nodes":            outNodes,
+		"probes":           probes,
+		"alerts":           alerts,
+		"maintenance":      activeMaint,
+		"incident_metrics": incMetrics,
+		"recent_audit":     recentAudit,
 	}
 }
 
@@ -2266,8 +2313,11 @@ func (h *Hub) handleAlerts(w http.ResponseWriter, r *http.Request, user string) 
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	maint, _ := h.store.ListActiveMaintenanceWindows()
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"alerts":              alerts,
+		"maintenance":         maint,
+		"incident_metrics":    h.store.ComputeIncidentMetrics(),
 		"telegram_configured": h.alerts.TelegramConfigured(),
 		"telegram_enabled":    h.alerts.TelegramEnabled(),
 	})

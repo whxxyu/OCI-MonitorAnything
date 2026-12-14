@@ -86,10 +86,14 @@ type Engine struct {
 
 	mu               sync.Mutex
 	thresholds       Thresholds
+	sshAlertEnabled  bool
 	onPushAlert      func(title, body, severity, nodeID string)
+	onWebhookEvent   func(evType, severity, nodeID, source, title, detail string, durationSec int64)
 	svcDownSince     map[string]time.Time
 	dockerWasRunning map[string]bool
 	dockerDownSince  map[string]time.Time
+	sshInitialized   map[string]bool
+	sshActiveKeys    map[string]map[string]protocol.SSHSession
 }
 
 func NewEngine(st *store.Store, tgClient *telegram.Client, tgEnabled bool) *Engine {
@@ -98,9 +102,12 @@ func NewEngine(st *store.Store, tgClient *telegram.Client, tgEnabled bool) *Engi
 		tg:               tgClient,
 		tgEnabled:        tgEnabled && tgClient != nil && tgClient.Configured(),
 		thresholds:       DefaultThresholds(),
+		sshAlertEnabled:  true,
 		svcDownSince:     make(map[string]time.Time),
 		dockerWasRunning: make(map[string]bool),
 		dockerDownSince:  make(map[string]time.Time),
+		sshInitialized:   make(map[string]bool),
+		sshActiveKeys:    make(map[string]map[string]protocol.SSHSession),
 	}
 	e.LoadThresholdsFromStore()
 	return e
@@ -148,14 +155,36 @@ func (e *Engine) LoadThresholdsFromStore() Thresholds {
 				t.SSLDays = n
 			}
 		}
+		if v, ok := e.store.GetSetting("alert_ssh_login"); ok {
+			e.SetSSHAlertEnabled(v == "1" || v == "true")
+		}
 	}
 	return e.SetThresholds(t)
+}
+
+func (e *Engine) SSHAlertEnabled() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.sshAlertEnabled
+}
+
+func (e *Engine) SetSSHAlertEnabled(enabled bool) {
+	e.mu.Lock()
+	e.sshAlertEnabled = enabled
+	e.mu.Unlock()
 }
 
 // SetPushHook attaches an optional asynchronous callback (e.g., Web Push) fired on new critical/warning alerts.
 func (e *Engine) SetPushHook(fn func(title, body, severity, nodeID string)) {
 	e.mu.Lock()
 	e.onPushAlert = fn
+	e.mu.Unlock()
+}
+
+// SetWebhookHook attaches an optional asynchronous callback fired on new alerts and recoveries.
+func (e *Engine) SetWebhookHook(fn func(evType, severity, nodeID, source, title, detail string, durationSec int64)) {
+	e.mu.Lock()
+	e.onWebhookEvent = fn
 	e.mu.Unlock()
 }
 
@@ -194,6 +223,9 @@ func (e *Engine) triggerWithAction(ruleKey, severity, nodeID, source, title, det
 		return
 	}
 	if isNew && (severity == "critical" || severity == "warning") {
+		if silenced, _ := e.store.IsUnderMaintenance(nodeID); silenced {
+			return
+		}
 		if e.tgEnabled {
 			card := telegram.FormatAlertCard(*rec, "", "")
 			kb := telegram.AlertKeyboard(rec.ID, false, restartUnit)
@@ -203,27 +235,50 @@ func (e *Engine) triggerWithAction(ruleKey, severity, nodeID, source, title, det
 		}
 		e.mu.Lock()
 		pushFn := e.onPushAlert
+		hookFn := e.onWebhookEvent
 		e.mu.Unlock()
 		if pushFn != nil {
 			go pushFn(title, detail, severity, nodeID)
+		}
+		if hookFn != nil {
+			go hookFn("alert", severity, nodeID, source, title, detail, 0)
 		}
 	}
 }
 
 func (e *Engine) resolve(ruleKey, title, nodeID string) {
 	resolved, startedTS, origMsgID, rec, err := e.store.ResolveAlertByRule(ruleKey)
-	if err == nil && resolved && e.tgEnabled {
-		// Auto-clean the original red alert message in place so no stale action buttons remain
-		if origMsgID > 0 && rec != nil {
-			go func(mid int64, r protocol.AlertRecord) {
-				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				defer cancel()
-				_ = e.tg.EditRichMessage(ctx, "", mid, telegram.FormatAlertCard(r, "", ""), nil, telegram.AlertKeyboard(0, true, ""))
-			}(origMsgID, *rec)
+	if err == nil && resolved {
+		if silenced, _ := e.store.IsUnderMaintenance(nodeID); silenced {
+			return
 		}
-		card := telegram.FormatResolvedCard(title, nodeID, ruleKey, startedTS)
-		kb := telegram.AlertKeyboard(0, true, "")
-		_ = e.SendTelegramHTML(card, kb)
+		if e.tgEnabled {
+			// Auto-clean the original red alert message in place so no stale action buttons remain
+			if origMsgID > 0 && rec != nil {
+				go func(mid int64, r protocol.AlertRecord) {
+					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					defer cancel()
+					_ = e.tg.EditRichMessage(ctx, "", mid, telegram.FormatAlertCard(r, "", ""), nil, telegram.AlertKeyboard(0, true, ""))
+				}(origMsgID, *rec)
+			}
+			card := telegram.FormatResolvedCard(title, nodeID, ruleKey, startedTS)
+			kb := telegram.AlertKeyboard(0, true, "")
+			_ = e.SendTelegramHTML(card, kb)
+		}
+		e.mu.Lock()
+		hookFn := e.onWebhookEvent
+		e.mu.Unlock()
+		if hookFn != nil {
+			dur := time.Now().Unix() - startedTS
+			if dur < 1 {
+				dur = 1
+			}
+			src := "system"
+			if rec != nil && rec.Source != "" {
+				src = rec.Source
+			}
+			go hookFn("resolved", "info", nodeID, src, title, telegram.L("Recovered and operating normally.", "Sudah pulih dan berjalan normal."), dur)
+		}
 	}
 }
 
@@ -393,9 +448,88 @@ func (e *Engine) EvaluateFinOps(snap protocol.FinOpsSnapshot) {
 	if snap.IdleCPUP95 != nil && snap.IdleRAMP95 != nil && !snap.IdleSafe {
 		e.trigger(idleKey, "warning", nodeID, "oci-finops",
 			fmt.Sprintf(telegram.L("OCI Idle Warning (<20%%) on %s", "Peringatan Idle OCI (<20%%) pada %s"), nodeID),
-			fmt.Sprintf(telegram.L("7d p95 CPU (%.1f%%) and RAM (%.1f%%) are both below the 20%% threshold", "CPU p95 (%.1f%%) dan RAM p95 (%.1f%%) dalam 7 hari terakhir keduanya di bawah ambang 20%%"), *snap.IdleCPUP95, *snap.IdleRAMP95))
+			fmt.Sprintf(telegram.L("7d p95 CPU (%.1f%%) and RAM (%.1f%%) are both below the 20%% threshold", "CPU p95 (%.1f%%) dan RAM p95 (%.1f%%) dalam 7 hari terakhir keduanya di bawah batas 20%%"), *snap.IdleCPUP95, *snap.IdleRAMP95))
 	} else if snap.IdleSafe {
 		e.resolve(idleKey, telegram.L("OCI Idle Warning (<20%) on ", "Peringatan Idle OCI (<20%) pada ")+nodeID, nodeID)
+	}
+
+	orphanKey := "oci_orphan_vol:" + nodeID
+	if len(snap.OrphanVolumes) > 0 {
+		var wastedGB int64
+		names := make([]string, 0, len(snap.OrphanVolumes))
+		for _, v := range snap.OrphanVolumes {
+			wastedGB += v.SizeGB
+			if len(names) < 3 {
+				names = append(names, fmt.Sprintf("%s (%d GB)", v.Name, v.SizeGB))
+			}
+		}
+		e.trigger(orphanKey, "warning", nodeID, "oci-storage",
+			fmt.Sprintf(telegram.L("Unattached OCI volumes on %s (%d vol · %d GB)", "Volume OCI tak terpasang di %s (%d vol · %d GB)"), nodeID, len(snap.OrphanVolumes), wastedGB),
+			fmt.Sprintf(telegram.L("Unattached storage consumes Always Free 200 GB quota: %s", "Volume tak terpasang memakan kuota Always Free 200 GB: %s"), strings.Join(names, ", ")))
+	} else if snap.IAMConfigured {
+		e.resolve(orphanKey, telegram.L("Unattached OCI volumes on ", "Volume OCI tidak terpasang di ")+nodeID, nodeID)
+	}
+}
+
+// EvaluateSSH monitors active SSH sessions per node and alerts immediately on newly established remote logins.
+// First frame establishes a silent baseline so restarts never trigger false-positive notifications.
+func (e *Engine) EvaluateSSH(nodeID string, sessions []protocol.SSHSession) {
+	if !e.SSHAlertEnabled() {
+		return
+	}
+	cur := make(map[string]protocol.SSHSession, len(sessions))
+	for _, s := range sessions {
+		from := strings.TrimSpace(s.From)
+		if from == "" || from == "-" || strings.EqualFold(from, "local") || from == "127.0.0.1" || from == "::1" {
+			continue
+		}
+		key := fmt.Sprintf("%s|%s", strings.TrimSpace(s.User), from)
+		cur[key] = s
+	}
+
+	e.mu.Lock()
+	initialized := e.sshInitialized[nodeID]
+	prev := e.sshActiveKeys[nodeID]
+	if !initialized {
+		e.sshInitialized[nodeID] = true
+		e.sshActiveKeys[nodeID] = cur
+		e.mu.Unlock()
+		return
+	}
+	var newSessions []protocol.SSHSession
+	for k, s := range cur {
+		if _, existed := prev[k]; !existed {
+			newSessions = append(newSessions, s)
+		}
+	}
+	var endedSessions []protocol.SSHSession
+	for k, s := range prev {
+		if _, stillOpen := cur[k]; !stillOpen {
+			endedSessions = append(endedSessions, s)
+		}
+	}
+	e.sshActiveKeys[nodeID] = cur
+	e.mu.Unlock()
+
+	for _, s := range newSessions {
+		ruleKey := fmt.Sprintf("ssh_login:%s:%s:%s", nodeID, s.User, s.From)
+		loc := ""
+		if s.City != "" && s.CountryCode != "" {
+			loc = fmt.Sprintf(" (%s, %s)", s.City, s.CountryCode)
+		} else if s.Country != "" {
+			loc = fmt.Sprintf(" (%s)", s.Country)
+		}
+		isp := ""
+		if s.ISP != "" {
+			isp = " · " + s.ISP
+		}
+		e.trigger(ruleKey, "warning", nodeID, "ssh-watchdog",
+			fmt.Sprintf(telegram.L("SSH login detected: %s@%s", "Login SSH baru terdeteksi: %s@%s"), s.User, nodeID),
+			fmt.Sprintf(telegram.L("Remote IP %s%s%s on %s", "IP asal %s%s%s pada %s"), s.From, loc, isp, s.TTY))
+	}
+	for _, s := range endedSessions {
+		ruleKey := fmt.Sprintf("ssh_login:%s:%s:%s", nodeID, s.User, s.From)
+		e.resolve(ruleKey, fmt.Sprintf(telegram.L("SSH session %s@%s (%s)", "Sesi SSH %s@%s (%s)"), s.User, nodeID, s.From), nodeID)
 	}
 }
 

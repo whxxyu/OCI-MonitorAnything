@@ -1,9 +1,13 @@
 import React, { useState } from 'react'
 import {
+  AlertTriangle,
   Bell,
   Check,
   CheckCircle2,
   Copy,
+  FolderTree,
+  Gauge,
+  HardDrive,
   KeyRound,
   Mail,
   RefreshCw,
@@ -833,7 +837,7 @@ const TenancyPanel: React.FC<{
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-sky-400" />
-                {L('7-Day Idle Guardrail (20% Reclaim Threshold)', 'Proteksi Idle 7 Hari (Ambang 20%)')}
+                {L('7-Day Idle Guardrail (20% Reclaim Limit)', 'Proteksi Idle 7 Hari (Batas 20%)')}
               </span>
               <span className={`font-mono font-semibold ${fo.idle_safe ? 'text-sky-300' : 'text-amber-400'}`}>
                 {fo.idle_safe ? L('SAFE', 'AMAN') : L('CHECK', 'PERLU CEK')}
@@ -845,6 +849,114 @@ const TenancyPanel: React.FC<{
               <IdleBar label={L('RAM 7d p95', 'RAM 7h p95')} value={fo.idle_ram_p95} />
             </div>
           </div>
+
+          {/* Orphan Block/Boot Volume Cost-Leak Detector ([22]) */}
+          <div className="pt-4 border-t border-[var(--border-subtle)] space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 min-w-0">
+                <HardDrive className="h-4 w-4 text-sky-400 shrink-0" />
+                <span className="truncate">{L('Unattached Volumes', 'Volume Tak Terpasang')}</span>
+              </span>
+              {fo.orphan_volumes && fo.orphan_volumes.length > 0 ? (
+                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-mono bg-amber-500/15 border border-amber-500/30 text-amber-300 whitespace-nowrap shrink-0">
+                  {fo.orphan_volumes.length} {L('Unused', 'Idle')} ·{' '}
+                  {fo.orphan_volumes.reduce((a, v) => a + v.size_gb, 0)} GB
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11px] font-mono text-sky-300 whitespace-nowrap shrink-0">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> {L('0 Unused · Clean', '0 Idle · Bersih')}
+                </span>
+              )}
+            </div>
+
+            {fo.orphan_volumes && fo.orphan_volumes.length > 0 && (
+              <div className="rounded-xl p-3 bg-amber-500/8 border border-amber-500/25 space-y-2">
+                <div className="flex items-start gap-2 text-[11px] text-amber-200/90">
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0 mt-0.5" />
+                  <span>
+                    {L(
+                      'Unattached volumes still consume your 200 GB Always Free storage quota. Delete unused volumes in OCI Console.',
+                      'Volume yang tidak terpasang tetap memakan kuota penyimpanan Always Free 200 GB. Hapus yang tidak terpakai di OCI Console.'
+                    )}
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {fo.orphan_volumes.map((ov) => (
+                    <div
+                      key={ov.id}
+                      className="rounded-lg px-2.5 py-2 bg-[#050710]/70 border border-amber-500/20 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-semibold text-[var(--text-primary)]">{ov.name || ov.id.slice(-10)}</span>
+                        <span className="ml-1.5 px-1.5 py-0.2 rounded text-[9.5px] uppercase bg-amber-500/15 text-amber-300">
+                          {ov.type}
+                        </span>
+                        <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
+                          {ov.compartment_name || 'root'}
+                          {ov.availability_domain ? ` · ${ov.availability_domain}` : ''}
+                          {ov.created_at ? ` · ${ov.created_at}` : ''}
+                        </div>
+                      </div>
+                      <span className="font-bold text-amber-300 shrink-0">{ov.size_gb} GB</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Auto-Discovered Compartments ([20]) & Live OCI Service Limits ([14]) */}
+          {((fo.compartments && fo.compartments.length > 0) || (fo.service_limits && fo.service_limits.length > 0)) && (
+            <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3.5">
+              {fo.compartments && fo.compartments.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+                    <FolderTree className="h-3.5 w-3.5 text-sky-400" />
+                    {L(`Scanned Compartments (${fo.compartments.length})`, `Kompartemen Terdeteksi (${fo.compartments.length})`)}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {fo.compartments.map((c) => (
+                      <span
+                        key={c.id}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-mono aurora-elevated text-[var(--text-secondary)] inline-flex items-center gap-1.5"
+                      >
+                        <span className="text-[var(--text-primary)] font-semibold">{c.name}</span>
+                        <span className="text-[10px] text-[var(--text-muted)]">
+                          {c.instances} VM · {c.volumes} Vol
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {fo.service_limits && fo.service_limits.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+                    <Gauge className="h-3.5 w-3.5 text-cyan-400" />
+                    {L('OCI Tenancy Service Limits', 'Kuota & Limit Layanan OCI')}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {fo.service_limits.map((sl) => {
+                      const pct = sl.limit > 0 ? Math.min(100, (sl.used / sl.limit) * 100) : 0
+                      return (
+                        <div key={`${sl.service}:${sl.limit_name}`} className="aurora-elevated rounded-xl px-3 py-2.5 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-medium text-[var(--text-secondary)] truncate">{sl.name}</span>
+                            <span className="font-mono text-[var(--text-primary)] whitespace-nowrap">
+                              {sl.used % 1 === 0 ? sl.used.toFixed(0) : sl.used.toFixed(1)} /{' '}
+                              {sl.limit % 1 === 0 ? sl.limit.toFixed(0) : sl.limit.toFixed(1)} {sl.unit}
+                            </span>
+                          </div>
+                          <ProgressBar value={pct} tone={pct >= 95 ? 'cyan' : 'aurora'} height={4} />
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* OCI Native Budget Guard ($0.01) & Email Alerts */}
           <BudgetGuardSection

@@ -6,10 +6,13 @@ import type {
   DiskDirEntry,
   FinOpsSnapshot,
   HubSettingsPayload,
+  IncidentMetrics,
+  MaintenanceWindow,
   MetricSample,
   OverviewPayload,
   ProbeView,
   ServiceInfo,
+  WebhookConfig,
 } from '../types'
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
@@ -161,6 +164,7 @@ export const api = {
     alert_disk_warn?: number
     alert_disk_crit?: number
     alert_ssl_days?: number
+    alert_ssh_login?: boolean
   }) =>
     req<
       HubSettingsPayload & {
@@ -238,6 +242,40 @@ export const api = {
       { method: 'POST' }
     ),
 
+  webhooks: () => req<{ webhooks: WebhookConfig[]; demo_mode?: boolean }>('/api/webhooks'),
+
+  createWebhook: (payload: { name: string; provider: string; url: string }) =>
+    req<{ ok: boolean; id: number; simulated?: boolean; message?: string }>('/api/webhooks', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteWebhook: (id: number) =>
+    req<{ ok: boolean; simulated?: boolean; message?: string }>(`/api/webhooks/${id}`, {
+      method: 'DELETE',
+    }),
+
+  testWebhook: (id: number) =>
+    req<{ ok: boolean; simulated?: boolean; message?: string }>(`/api/webhooks/${id}/test`, {
+      method: 'POST',
+    }),
+
+  maintenance: () => req<{ windows: MaintenanceWindow[] }>('/api/maintenance'),
+
+  createMaintenance: (payload: { scope: string; duration_minutes: number; reason?: string }) =>
+    req<{ ok: boolean; id?: number; ends_at?: number; simulated?: boolean; message?: string }>(
+      '/api/maintenance',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteMaintenance: (id: number) =>
+    req<{ ok: boolean; simulated?: boolean; message?: string }>(`/api/maintenance/${id}`, {
+      method: 'DELETE',
+    }),
+
   agentCommand: () =>
     req<{ hub_ws_url: string; command: string; demo_mode: boolean }>('/api/ops/agent-command'),
 
@@ -252,9 +290,13 @@ export const api = {
     req<{ ok: boolean; simulated?: boolean; message?: string }>(`/api/probes/${id}`, { method: 'DELETE' }),
 
   alerts: () =>
-    req<{ alerts: AlertRecord[]; telegram_configured: boolean; telegram_enabled: boolean }>(
-      '/api/alerts'
-    ),
+    req<{
+      alerts: AlertRecord[]
+      maintenance?: MaintenanceWindow[]
+      incident_metrics?: IncidentMetrics
+      telegram_configured: boolean
+      telegram_enabled: boolean
+    }>('/api/alerts'),
 
   ackAlert: (id: number) =>
     req<{ ok: boolean; simulated?: boolean; message?: string }>(`/api/alerts/${id}/ack`, { method: 'POST' }),

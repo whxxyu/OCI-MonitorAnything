@@ -10,6 +10,7 @@ import {
   ExternalLink,
   FileJson,
   KeyRound,
+  Plus,
   RefreshCw,
   Save,
   Send,
@@ -17,11 +18,14 @@ import {
   Shield,
   Sliders,
   Sparkles,
+  Trash2,
   Upload,
+  Webhook,
 } from 'lucide-react'
-import type { AppConfigPublic, HubSettingsPayload, NavTab } from '../types'
+import type { AppConfigPublic, HubSettingsPayload, NavTab, WebhookConfig } from '../types'
 import { api } from '../lib/api'
 import { useI18n } from '../lib/i18n'
+import { usePrivacy } from '../lib/privacy'
 
 interface SettingsViewProps {
   appConfig: AppConfigPublic | null
@@ -77,6 +81,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenUpgrade,
 }) => {
   const { setLang, L } = useI18n()
+  const { maskURL } = usePrivacy()
   const [settings, setSettings] = useState<HubSettingsPayload | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -88,13 +93,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [digestHour, setDigestHour] = useState(8)
   const [savingGeneral, setSavingGeneral] = useState(false)
 
-  // Thresholds form
+  // Alert Rules form
   const [ramWarn, setRamWarn] = useState(90)
   const [ramCrit, setRamCrit] = useState(95)
   const [diskWarn, setDiskWarn] = useState(85)
   const [diskCrit, setDiskCrit] = useState(93)
   const [sslDays, setSslDays] = useState(14)
+  const [sshAlert, setSshAlert] = useState(true)
   const [savingThresholds, setSavingThresholds] = useState(false)
+
+  // Webhooks state
+  const [webhooks, setWebhooks] = useState<WebhookConfig[]>([])
+  const [showAddHook, setShowAddHook] = useState(false)
+  const [hookName, setHookName] = useState('')
+  const [hookProvider, setHookProvider] = useState<'discord' | 'slack' | 'ntfy' | 'generic'>('discord')
+  const [hookURL, setHookURL] = useState('')
+  const [hookSaving, setHookSaving] = useState(false)
+  const [testingHookId, setTestingHookId] = useState<number | null>(null)
 
   // Password form
   const [curPass, setCurPass] = useState('')
@@ -142,7 +157,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setDiskWarn(Math.round(s.alert_disk_warn ?? 85))
       setDiskCrit(Math.round(s.alert_disk_crit ?? 93))
       setSslDays(s.alert_ssl_days ?? 14)
+      setSshAlert(s.alert_ssh_login !== false)
       setPushSubsCount(s.push_subscriptions ?? 0)
+      try {
+        const w = await api.webhooks()
+        setWebhooks(w.webhooks || [])
+      } catch {
+        // ignore
+      }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : L('Failed to load settings', 'Gagal memuat pengaturan'))
     } finally {
@@ -210,17 +232,64 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         alert_disk_warn: diskWarn,
         alert_disk_crit: diskCrit,
         alert_ssl_days: sslDays,
+        alert_ssh_login: sshAlert,
       })
       setRamWarn(Math.round(res.alert_ram_warn ?? ramWarn))
       setRamCrit(Math.round(res.alert_ram_crit ?? ramCrit))
       setDiskWarn(Math.round(res.alert_disk_warn ?? diskWarn))
       setDiskCrit(Math.round(res.alert_disk_crit ?? diskCrit))
       setSslDays(res.alert_ssl_days ?? sslDays)
-      onNotify(res.message || L('Alert thresholds updated.', 'Ambang peringatan berhasil diperbarui.'))
+      if (typeof res.alert_ssh_login === 'boolean') setSshAlert(res.alert_ssh_login)
+      onNotify(res.message || L('Alert rules updated.', 'Pengaturan alert berhasil disimpan.'))
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : L('Failed to update thresholds', 'Gagal memperbarui ambang peringatan'))
+      onNotify(err instanceof Error ? err.message : L('Failed to update alert rules', 'Gagal menyimpan batas alert'))
     } finally {
       setSavingThresholds(false)
+    }
+  }
+
+  const addWebhook = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setHookSaving(true)
+    try {
+      const res = await api.createWebhook({
+        name: hookName.trim(),
+        provider: hookProvider,
+        url: hookURL.trim(),
+      })
+      setHookName('')
+      setHookURL('')
+      setShowAddHook(false)
+      const w = await api.webhooks()
+      setWebhooks(w.webhooks || [])
+      onNotify(res.message || L('Webhook channel added.', 'Saluran webhook berhasil ditambahkan.'))
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : L('Failed to add webhook', 'Gagal menambahkan webhook'))
+    } finally {
+      setHookSaving(false)
+    }
+  }
+
+  const removeWebhook = async (id: number) => {
+    try {
+      const res = await api.deleteWebhook(id)
+      const w = await api.webhooks()
+      setWebhooks(w.webhooks || [])
+      onNotify(res.message || L('Webhook removed.', 'Webhook berhasil dihapus.'))
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : L('Failed to remove webhook', 'Gagal menghapus webhook'))
+    }
+  }
+
+  const testWebhook = async (id: number) => {
+    setTestingHookId(id)
+    try {
+      const res = await api.testWebhook(id)
+      onNotify(res.message || L('Webhook test delivered.', 'Pesan uji webhook terkirim.'))
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : L('Webhook test failed', 'Uji webhook gagal'))
+    } finally {
+      setTestingHookId(null)
     }
   }
 
@@ -687,10 +756,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
               <div className="min-w-0">
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  {L('Alert Thresholds & Channels', 'Ambang Peringatan & Notifikasi')}
+                  {L('Alert Rules & Channels', 'Batas Alert & Notifikasi')}
                 </h2>
                 <p className="text-[11px] text-[var(--text-muted)] leading-snug mt-0.5">
-                  {L('Customize RAM, Disk, and TLS certificate alert triggers', 'Atur batas peringatan RAM, Disk, dan masa berlaku sertifikat TLS')}
+                  {L('Customize RAM, Disk, TLS expiry, SSH watchdog, and alert channels', 'Atur batas RAM, Disk, sertifikat TLS, watchdog SSH, dan saluran notifikasi')}
                 </p>
               </div>
             </div>
@@ -805,6 +874,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   />
                 </div>
               </div>
+              {/* SSH Login Watchdog Toggle */}
+              <div className="aurora-elevated rounded-xl p-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-mono font-semibold text-[var(--text-primary)]">
+                    {L('SSH Login Watchdog (GeoIP)', 'Watchdog Login SSH (GeoIP)')}
+                  </div>
+                  <div className="text-[10.5px] text-[var(--text-muted)]">
+                    {L('Alert immediately when a new remote SSH session connects', 'Kirim alert otomatis saat ada login SSH baru dari IP luar')}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSshAlert((v) => !v)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-mono cursor-pointer border shrink-0 transition-colors ${
+                    sshAlert
+                      ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
+                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]'
+                  }`}
+                >
+                  {sshAlert ? L('ON', 'AKTIF') : L('OFF', 'MATI')}
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2 pt-0.5">
@@ -816,10 +907,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   setDiskWarn(85)
                   setDiskCrit(93)
                   setSslDays(14)
+                  setSshAlert(true)
                 }}
                 className="text-[11px] font-mono text-[var(--text-muted)] hover:text-sky-400 cursor-pointer self-center sm:self-auto"
               >
-                {L('Reset to defaults (90/95 · 85/93 · 14d)', 'Kembalikan standar (90/95 · 85/93 · 14h)')}
+                {L('Reset defaults (90/95 · 85/93 · 14d)', 'Reset default (90/95 · 85/93 · 14h)')}
               </button>
               <button
                 type="submit"
@@ -827,7 +919,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-xl text-xs aurora-btn-primary inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
-                {savingThresholds ? L('Saving...', 'Menyimpan...') : L('Save Thresholds', 'Simpan Ambang')}
+                {savingThresholds ? L('Saving...', 'Menyimpan...') : L('Save Alert Rules', 'Simpan Batas Alert')}
               </button>
             </div>
           </form>
@@ -925,6 +1017,129 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   {tgBusy ? '...' : L('Send Test', 'Kirim Uji')}
                 </button>
               </div>
+            </div>
+
+            {/* Multi-Channel Webhooks (Discord / Slack / ntfy / Generic) */}
+            <div className="aurora-elevated rounded-xl p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Webhook className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+                  <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                    {L('Webhook Channels', 'Saluran Webhook')}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--bg-surface)] text-[var(--text-muted)] shrink-0">
+                    {webhooks.length}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAddHook((v) => !v)}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-mono bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Plus className="h-3 w-3" /> {L('Add Webhook', 'Tambah')}
+                </button>
+              </div>
+
+              {showAddHook && (
+                <form onSubmit={addWebhook} className="rounded-xl p-3 bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={hookName}
+                      onChange={(e) => setHookName(e.target.value)}
+                      placeholder={L('Label (e.g. Ops Discord)', 'Label (mis. Discord Ops)')}
+                      required
+                      minLength={2}
+                      maxLength={48}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-mono aurora-elevated text-[var(--text-primary)] focus:outline-none focus:border-sky-400"
+                    />
+                    <select
+                      value={hookProvider}
+                      onChange={(e) => setHookProvider(e.target.value as 'discord' | 'slack' | 'ntfy' | 'generic')}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-mono aurora-elevated text-[var(--text-primary)] focus:outline-none focus:border-sky-400"
+                    >
+                      <option value="discord">Discord Webhook</option>
+                      <option value="slack">Slack Incoming Webhook</option>
+                      <option value="ntfy">ntfy.sh Topic URL</option>
+                      <option value="generic">Generic JSON Webhook</option>
+                    </select>
+                  </div>
+                  <input
+                    type="url"
+                    value={hookURL}
+                    onChange={(e) => setHookURL(e.target.value)}
+                    placeholder="https://discord.com/api/webhooks/... or https://ntfy.sh/topic"
+                    required
+                    className="w-full px-2.5 py-1.5 rounded-lg text-xs font-mono aurora-elevated text-[var(--text-primary)] focus:outline-none focus:border-sky-400"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddHook(false)}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-mono text-[var(--text-muted)] cursor-pointer"
+                    >
+                      {L('Cancel', 'Batal')}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={hookSaving}
+                      className="px-3 py-1 rounded-lg text-[11px] font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 cursor-pointer disabled:opacity-50"
+                    >
+                      {hookSaving ? '...' : L('Save Channel', 'Simpan')}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {webhooks.length === 0 ? (
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  {L(
+                    'Connect Discord, Slack, ntfy.sh, or custom HTTP webhooks for redundant incident delivery.',
+                    'Hubungkan Discord, Slack, ntfy.sh, atau webhook JSON untuk notifikasi cadangan.'
+                  )}
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {webhooks.map((wh) => (
+                    <div
+                      key={wh.id}
+                      className="rounded-lg px-3 py-2 bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="px-1.5 py-0.2 rounded text-[9.5px] font-mono uppercase bg-sky-500/15 text-sky-300 shrink-0">
+                            {wh.provider}
+                          </span>
+                          <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                            {wh.name}
+                          </span>
+                        </div>
+                        <div className="text-[10.5px] font-mono text-[var(--text-muted)] truncate mt-0.5">
+                          {maskURL(wh.url)}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => testWebhook(wh.id)}
+                          disabled={testingHookId === wh.id}
+                          className="px-2.5 py-1 rounded-md text-[11px] font-mono aurora-elevated text-[var(--text-secondary)] hover:text-sky-300 cursor-pointer disabled:opacity-50"
+                        >
+                          {testingHookId === wh.id ? '...' : L('Test', 'Uji')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeWebhook(wh.id)}
+                          title={L('Remove webhook', 'Hapus webhook')}
+                          className="p-1.5 rounded-md aurora-elevated text-[var(--text-muted)] hover:text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>

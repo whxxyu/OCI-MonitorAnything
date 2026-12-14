@@ -149,8 +149,8 @@ export function getNavGroups(lang: Lang): NavGroupDef[] {
           label: L('Settings', 'Pengaturan'),
           shortLabel: L('Settings', 'Pengaturan'),
           subtitle: L(
-            'Branding, password, alert thresholds, PWA push notifications, backups & diagnostics',
-            'Branding, kata sandi, ambang peringatan, notifikasi push PWA, backup & diagnostik'
+            'Branding, password, alert rules, webhooks, PWA push, backups & diagnostics',
+            'Identitas panel, kata sandi, batas alert, webhook, push PWA, backup & diagnostik'
           ),
         },
       ],
