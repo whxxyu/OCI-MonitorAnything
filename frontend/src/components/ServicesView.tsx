@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
-  ArrowDownToLine,
   Box,
   CheckCircle2,
+  ChevronsDown,
   Clock,
   Copy,
   Download,
@@ -67,6 +67,15 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ ok: boolean; msg: string } | null>(null)
   const logBoxRef = useRef<HTMLDivElement | null>(null)
+  const logCardRef = useRef<HTMLDivElement | null>(null)
+
+  const scrollToLogCardOnMobile = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+      window.setTimeout(() => {
+        logCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }, 60)
+    }
+  }
 
   useEffect(() => {
     if (initialUnit) {
@@ -485,6 +494,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                           onClick={(e) => {
                             e.stopPropagation()
                             setSelectedContainer(ct.name)
+                            scrollToLogCardOnMobile()
                           }}
                           className={`px-2 py-1 rounded-lg text-[11px] font-mono border cursor-pointer inline-flex items-center gap-1 ${
                             active
@@ -543,6 +553,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                           onClick={(e) => {
                             e.stopPropagation()
                             setSelectedUnit(svc.unit)
+                            scrollToLogCardOnMobile()
                           }}
                           className={`px-2 py-1 rounded-lg text-[11px] font-mono border cursor-pointer inline-flex items-center gap-1 ${
                             active
@@ -572,145 +583,154 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
         </div>
 
         {/* Live Logs Terminal (journalctl or docker logs) */}
-        <div className="xl:col-span-7 aurora-card rounded-2xl overflow-hidden">
-          <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 aurora-elevated">
-            <div className="flex items-center gap-2 min-w-0">
-              {isDocker ? (
-                <Box className="h-4 w-4 text-cyan-400 shrink-0" />
-              ) : (
-                <Terminal className="h-4 w-4 text-cyan-400 shrink-0" />
-              )}
-              <span className="text-xs font-mono font-semibold text-[var(--text-primary)] truncate">
-                {activeId} / {activeTarget || (isDocker ? L('select container', 'pilih container') : L('select unit', 'pilih unit'))}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div className="inline-flex p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-mono">
-                {(
-                  [
-                    ['all', L('All', 'Semua')],
-                    ['warn', L('Warn+', 'Warn+')],
-                    ['error', L('Error', 'Error')],
-                  ] as const
-                ).map(([lv, lbl]) => (
-                  <button
-                    key={lv}
-                    onClick={() => setLogLevel(lv)}
-                    className={`px-2 py-0.5 rounded-md cursor-pointer ${
-                      logLevel === lv ? 'subtab-active' : 'text-[var(--text-muted)]'
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
+        <div ref={logCardRef} className="xl:col-span-7 aurora-card rounded-2xl overflow-hidden scroll-mt-16">
+          {/* Row 1: Unit Title + Core Actions (Tail, Reload, Download .log, Copy) */}
+          <div className="px-3.5 sm:px-4 py-2.5 border-b border-[var(--border-subtle)] aurora-elevated space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {isDocker ? (
+                  <Box className="h-4 w-4 text-cyan-400 shrink-0" />
+                ) : (
+                  <Terminal className="h-4 w-4 text-cyan-400 shrink-0" />
+                )}
+                <span className="text-xs font-mono font-semibold text-[var(--text-primary)] truncate">
+                  {activeId} / {activeTarget || (isDocker ? L('select container', 'pilih container') : L('select unit', 'pilih unit'))}
+                </span>
               </div>
 
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  fetchLogs()
-                }}
-              >
-                <input
-                  type="text"
-                  value={logSearch}
-                  onChange={(e) => setLogSearch(e.target.value)}
-                  placeholder={L('grep logs...', 'cari teks log...')}
-                  className="w-28 sm:w-36 px-2.5 py-1 rounded-lg text-xs font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-cyan-500"
-                />
-              </form>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => setAutoTail((v) => !v)}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-mono inline-flex items-center gap-1 border cursor-pointer ${
+                    autoTail
+                      ? 'seg-active'
+                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <Play className="h-3 w-3" /> {autoTail ? L('Live', 'Live') : L('Tail', 'Tail')}
+                </button>
 
-              <select
-                value={logCount}
-                onChange={(e) => setLogCount(Number(e.target.value))}
-                className="px-2 py-1 rounded-lg text-xs font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
-              >
-                <option value={50}>50</option>
-                <option value={100}>100</option>
-                <option value={250}>250</option>
-              </select>
+                <button
+                  onClick={() => fetchLogs()}
+                  className="p-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-cyan-400 cursor-pointer"
+                  title={L('Reload logs', 'Muat ulang log')}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${logLoading ? 'animate-spin text-cyan-400' : ''}`} />
+                </button>
 
-              <button
-                onClick={() => setAutoTail((v) => !v)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-mono inline-flex items-center gap-1 border cursor-pointer ${
-                  autoTail
-                    ? 'seg-active'
-                    : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
-                }`}
-              >
-                <Play className="h-3 w-3" /> {autoTail ? L('Live', 'Otomatis') : L('Tail', 'Pantau')}
-              </button>
+                <button
+                  onClick={downloadLogs}
+                  disabled={visibleLogs.length === 0}
+                  title={L('Download .log file', 'Unduh file .log')}
+                  className="px-2 py-1 rounded-lg text-[11px] font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-sky-400 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Download className="h-3 w-3" /> <span className="hidden sm:inline">.log</span>
+                </button>
 
-              <button
-                onClick={() => setShowTimestamps((v) => !v)}
-                title={showTimestamps ? L('Hide timestamps', 'Sembunyikan waktu') : L('Show timestamps', 'Tampilkan waktu')}
-                className={`p-1.5 rounded-lg border cursor-pointer ${
-                  showTimestamps
-                    ? 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-sky-400'
-                    : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]'
-                }`}
-              >
-                <Clock className="h-3.5 w-3.5" />
-              </button>
+                <button
+                  onClick={() => {
+                    navigator.clipboard?.writeText(visibleLogs.map(stripTimestamp).join('\n'))
+                    setCopied(true)
+                    setTimeout(() => setCopied(false), 1400)
+                  }}
+                  title={L('Copy logs', 'Salin log')}
+                  className="px-2 py-1 rounded-lg text-[11px] font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Copy className="h-3 w-3" /> <span className="hidden sm:inline">{copied ? L('Copied', 'Tersalin') : L('Copy', 'Salin')}</span>
+                </button>
+              </div>
+            </div>
 
-              <button
-                onClick={() => setWrapLines((v) => !v)}
-                title={wrapLines ? L('Disable line wrap', 'Matikan bungkus baris') : L('Wrap long lines', 'Bungkus baris panjang')}
-                className={`p-1.5 rounded-lg border cursor-pointer ${
-                  wrapLines
-                    ? 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-sky-400'
-                    : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]'
-                }`}
-              >
-                <WrapText className="h-3.5 w-3.5" />
-              </button>
+            {/* Row 2: Level Filter + Grep Search + Line Count + Display Toggles */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 flex-1 min-w-[200px]">
+                <div className="inline-flex p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-mono shrink-0">
+                  {(
+                    [
+                      ['all', L('All', 'Semua')],
+                      ['warn', L('Warn+', 'Warn+')],
+                      ['error', L('Error', 'Error')],
+                    ] as const
+                  ).map(([lv, lbl]) => (
+                    <button
+                      key={lv}
+                      onClick={() => setLogLevel(lv)}
+                      className={`px-2 py-0.5 rounded-md cursor-pointer ${
+                        logLevel === lv ? 'subtab-active' : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
 
-              <button
-                onClick={() => setAutoScroll((v) => !v)}
-                title={autoScroll ? L('Auto-scroll ON', 'Gulir otomatis AKTIF') : L('Auto-scroll OFF', 'Gulir otomatis MATI')}
-                className={`p-1.5 rounded-lg border cursor-pointer ${
-                  autoScroll
-                    ? 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-sky-400'
-                    : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]'
-                }`}
-              >
-                <ArrowDownToLine className="h-3.5 w-3.5" />
-              </button>
+                <form
+                  className="flex-1 min-w-[100px]"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    fetchLogs()
+                  }}
+                >
+                  <input
+                    type="text"
+                    value={logSearch}
+                    onChange={(e) => setLogSearch(e.target.value)}
+                    placeholder={L('grep logs...', 'cari teks log...')}
+                    className="w-full px-2.5 py-1 rounded-lg text-xs font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-cyan-500"
+                  />
+                </form>
+              </div>
 
-              <button
-                onClick={() => fetchLogs()}
-                className="p-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-cyan-400 cursor-pointer"
-                title={L('Reload logs', 'Muat ulang log')}
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${logLoading ? 'animate-spin text-cyan-400' : ''}`} />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <select
+                  value={logCount}
+                  onChange={(e) => setLogCount(Number(e.target.value))}
+                  aria-label={L('Line count', 'Jumlah baris')}
+                  className="px-2 py-1 rounded-lg text-[11px] font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
+                >
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                  <option value={250}>250</option>
+                </select>
 
-              <button
-                onClick={downloadLogs}
-                disabled={visibleLogs.length === 0}
-                title={L('Download .log file', 'Unduh file .log')}
-                className="p-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-sky-400 disabled:opacity-40 cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-              </button>
+                <div className="inline-flex p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+                  <button
+                    onClick={() => setShowTimestamps((v) => !v)}
+                    title={showTimestamps ? L('Hide timestamps', 'Sembunyikan waktu') : L('Show timestamps', 'Tampilkan waktu')}
+                    className={`p-1 rounded-md cursor-pointer transition-colors ${
+                      showTimestamps ? 'bg-sky-500/15 text-sky-400' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                  </button>
 
-              <button
-                onClick={() => {
-                  navigator.clipboard?.writeText(visibleLogs.map(stripTimestamp).join('\n'))
-                  setCopied(true)
-                  setTimeout(() => setCopied(false), 1400)
-                }}
-                className="px-2 py-1 rounded-lg text-xs font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Copy className="h-3 w-3" /> {copied ? L('Copied', 'Tersalin') : L('Copy', 'Salin')}
-              </button>
+                  <button
+                    onClick={() => setWrapLines((v) => !v)}
+                    title={wrapLines ? L('Disable line wrap', 'Matikan bungkus baris') : L('Wrap long lines', 'Bungkus baris panjang')}
+                    className={`p-1 rounded-md cursor-pointer transition-colors ${
+                      wrapLines ? 'bg-sky-500/15 text-sky-400' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <WrapText className="h-3.5 w-3.5" />
+                  </button>
+
+                  <button
+                    onClick={() => setAutoScroll((v) => !v)}
+                    title={autoScroll ? L('Auto-scroll ON', 'Gulir otomatis AKTIF') : L('Auto-scroll OFF', 'Gulir otomatis MATI')}
+                    className={`p-1 rounded-md cursor-pointer transition-colors ${
+                      autoScroll ? 'bg-sky-500/15 text-sky-400' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <ChevronsDown className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
           <div
             ref={logBoxRef}
-            className="bg-[#050710] text-slate-300 font-mono text-[11px] leading-relaxed p-4 h-[460px] overflow-auto"
+            className="bg-[#050710] text-slate-300 font-mono text-[11px] leading-relaxed p-3.5 sm:p-4 h-[440px] sm:h-[460px] overflow-auto"
           >
             {logError ? (
               <div className="text-rose-400">{logError}</div>
@@ -740,7 +760,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                 return (
                   <div
                     key={i}
-                    className={`${wrapLines ? 'whitespace-pre-wrap break-all' : 'whitespace-pre'} hover:bg-white/5 px-1 rounded ${tone}`}
+                    className={`${wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'} hover:bg-white/5 px-1 rounded ${tone}`}
                   >
                     {renderHighlighted(formatted)}
                   </div>

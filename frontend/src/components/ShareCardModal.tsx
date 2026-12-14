@@ -429,20 +429,20 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
               type="checkbox"
               checked={maskHostnames}
               onChange={(e) => setMaskHostnames(e.target.checked)}
-              className="accent-sky-400 rounded cursor-pointer"
+              className="accent-sky-400 rounded cursor-pointer shrink-0"
             />
-            <EyeOff className="h-3.5 w-3.5 text-sky-400" />
-            {L('Anonymize server names (OCI Server #1, #2)', 'Samarkan nama server (OCI Server #1, #2)')}
+            <EyeOff className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+            <span>{L('Anonymize server names', 'Samarkan nama server')}</span>
           </label>
 
-          <div className="flex items-center gap-2 justify-end">
+          <div className="grid grid-cols-2 sm:flex items-center gap-2">
             <span className="hidden md:inline-flex items-center gap-1 text-[10.5px] font-mono text-sky-400/90 mr-1">
               <ShieldCheck className="h-3.5 w-3.5" /> {L('Auto-Privacy', 'Privasi Otomatis')}
             </span>
             <button
               type="button"
               onClick={handleCopyImage}
-              className="px-3.5 py-2 rounded-xl text-xs font-mono aurora-elevated text-[var(--text-primary)] hover:border-sky-400/35 inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-2.5 sm:py-2 rounded-xl text-xs font-mono aurora-elevated text-[var(--text-primary)] hover:border-sky-400/35 inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               {copiedImg ? <Check className="h-3.5 w-3.5 text-sky-400" /> : <Copy className="h-3.5 w-3.5" />}
               {copiedImg ? L('Copied!', 'Tersalin!') : L('Copy PNG', 'Salin PNG')}
@@ -450,10 +450,10 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
             <button
               type="button"
               onClick={handleDownload}
-              className="px-4 py-2 rounded-xl text-xs aurora-btn-primary inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-2.5 sm:py-2 rounded-xl text-xs aurora-btn-primary inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
-              {L('Download HD PNG', 'Unduh PNG HD')}
+              {L('Download HD', 'Unduh HD')}
             </button>
           </div>
         </div>

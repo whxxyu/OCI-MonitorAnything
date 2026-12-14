@@ -736,8 +736,8 @@ const AppShell: React.FC<{
 
       {/* 3. Right Content Column */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
-        <header className="sticky top-0 z-20 h-14 glass-header border-b border-[var(--border-subtle)] px-3.5 sm:px-6 flex items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="sticky top-0 z-20 h-14 glass-header border-b border-[var(--border-subtle)] px-2.5 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               onClick={() => setDrawerOpen(true)}
               aria-label={L('Open navigation', 'Buka navigasi')}
@@ -756,9 +756,10 @@ const AppShell: React.FC<{
                   {meta.groupLabel}
                 </span>
                 <ChevronRight className="hidden sm:inline h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
-                <span className="truncate">{meta.label}</span>
+                <span className="sm:hidden truncate">{meta.shortLabel}</span>
+                <span className="hidden sm:inline truncate">{meta.label}</span>
                 {appConfig?.demo_mode && (
-                  <span className="ml-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-amber-500/12 text-amber-400 border border-amber-500/25 shrink-0">
+                  <span className="px-1.5 py-0.5 rounded-md text-[9.5px] sm:text-[10px] font-mono bg-amber-500/12 text-amber-400 border border-amber-500/25 shrink-0">
                     DEMO
                   </span>
                 )}
@@ -770,7 +771,10 @@ const AppShell: React.FC<{
           </div>
 
           <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-            <span className="h-8 px-2 sm:px-2.5 rounded-lg font-mono text-[11px] text-[var(--text-secondary)] inline-flex items-center gap-1.5 whitespace-nowrap">
+            <span
+              className={`${appConfig?.demo_mode ? 'hidden sm:inline-flex' : 'inline-flex'} h-8 px-1.5 sm:px-2.5 rounded-lg font-mono text-[11px] text-[var(--text-secondary)] items-center gap-1.5 whitespace-nowrap`}
+              title={sseLive ? L('Live SSE telemetry', 'Telemetri SSE langsung') : L('Syncing...', 'Sinkronisasi...')}
+            >
               <span className={`h-1.5 w-1.5 rounded-full ${sseLive ? 'dot-live' : 'bg-amber-400'}`} />
               <span className="hidden sm:inline">{sseLive ? L('LIVE', 'AKTIF') : L('SYNC', 'SINKRON')}</span>
             </span>
@@ -813,7 +817,7 @@ const AppShell: React.FC<{
               </button>
 
               {bellOpen && (
-                <div className="fixed sm:absolute right-3 sm:right-0 top-14 sm:top-10 w-[calc(100vw-24px)] sm:w-[340px] aurora-overlay rounded-2xl overflow-hidden z-50">
+                <div className="fixed sm:absolute right-3 sm:right-0 top-[60px] sm:top-10 w-[calc(100vw-24px)] sm:w-[340px] aurora-overlay rounded-2xl overflow-hidden z-50 shadow-2xl shadow-black/80 ring-1 ring-white/10">
                   <div className="px-3.5 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Bell className="h-3.5 w-3.5 text-sky-400" />
@@ -951,9 +955,9 @@ const AppShell: React.FC<{
             <button
               onClick={() => setLang(lang === 'en' ? 'id' : 'en')}
               title={L('Switch language (EN / ID)', 'Ganti bahasa (ID / EN)')}
-              className="h-8 px-2 rounded-lg ghost-pill text-[11px] font-mono font-semibold inline-flex items-center gap-1 cursor-pointer"
+              className="h-8 px-1.5 sm:px-2 rounded-lg ghost-pill text-[11px] font-mono font-semibold inline-flex items-center gap-1 cursor-pointer"
             >
-              <Languages className="h-3.5 w-3.5 text-sky-400" />
+              <Languages className="hidden sm:inline h-3.5 w-3.5 text-sky-400" />
               {lang.toUpperCase()}
             </button>
 
@@ -976,12 +980,6 @@ const AppShell: React.FC<{
         </header>
 
         <main className="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-24 lg:pb-6">
-          {globalToast && (
-            <div className="mb-4 rounded-xl px-4 py-2.5 text-xs font-mono aurora-card border-cyan-500/35 text-cyan-300">
-              {globalToast}
-            </div>
-          )}
-
           {!overview ? (
             <div className="py-20 text-center font-mono text-xs text-[var(--text-muted)]">
               {L('Loading Oracle Cloud Control Plane...', 'Memuat Panel Kontrol Oracle Cloud...')}
@@ -1186,6 +1184,30 @@ const AppShell: React.FC<{
           </button>
         </div>
       </nav>
+
+      {/* Floating Viewport Toast (always visible even when scrolled down on mobile/desktop) */}
+      {globalToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-[76px] lg:bottom-6 left-1/2 -translate-x-1/2 z-50 w-[calc(100vw-24px)] max-w-md pointer-events-auto"
+        >
+          <div className="aurora-overlay rounded-xl px-3.5 py-2.5 border border-sky-400/35 shadow-2xl shadow-black/75 flex items-center justify-between gap-3 text-xs font-mono text-sky-200">
+            <span className="flex items-center gap-2 min-w-0">
+              <span className="h-2 w-2 rounded-full bg-sky-400 shrink-0" />
+              <span className="leading-snug break-words">{globalToast}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setGlobalToast('')}
+              aria-label={L('Dismiss notification', 'Tutup notifikasi')}
+              className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {cmdOpen && (
         <Suspense fallback={null}>

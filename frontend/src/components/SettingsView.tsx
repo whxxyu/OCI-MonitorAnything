@@ -445,20 +445,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
         {/* 1. General & Branding */}
-        <form onSubmit={saveGeneral} className="aurora-card rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="h-8 w-8 rounded-xl bg-sky-500/12 border border-sky-500/25 flex items-center justify-center text-sky-400">
-                <Settings className="h-4 w-4" />
-              </div>
-              <div>
-                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  {L('General & Branding', 'Umum & Identitas Panel')}
-                </h2>
-                <p className="text-[11px] text-[var(--text-muted)]">
-                  {L('Display name, timezone, default language, and daily Telegram digest', 'Nama panel, zona waktu, bahasa bawaan, dan jadwal laporan harian')}
-                </p>
-              </div>
+        <form onSubmit={saveGeneral} className="aurora-card rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="flex items-start gap-2.5">
+            <div className="h-8 w-8 rounded-xl bg-sky-500/12 border border-sky-500/25 flex items-center justify-center text-sky-400 shrink-0 mt-0.5">
+              <Settings className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                {L('General & Branding', 'Umum & Identitas Panel')}
+              </h2>
+              <p className="text-[11px] text-[var(--text-muted)] leading-snug mt-0.5">
+                {L('Display name, timezone, default language, and daily Telegram digest', 'Nama panel, zona waktu, bahasa bawaan, dan jadwal laporan harian')}
+              </p>
             </div>
           </div>
 
@@ -548,11 +546,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex justify-end pt-1">
             <button
               type="submit"
               disabled={savingGeneral}
-              className="px-4 py-2 rounded-xl text-xs aurora-btn-primary inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-xl text-xs aurora-btn-primary inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
               {savingGeneral ? L('Saving...', 'Menyimpan...') : L('Save General Settings', 'Simpan Pengaturan Umum')}
@@ -561,23 +559,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </form>
 
         {/* 2. Access & Security */}
-        <form onSubmit={submitPassword} className="aurora-card rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="h-8 w-8 rounded-xl bg-amber-500/12 border border-amber-500/25 flex items-center justify-center text-amber-400">
+        <form onSubmit={submitPassword} className="aurora-card rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="h-8 w-8 rounded-xl bg-amber-500/12 border border-amber-500/25 flex items-center justify-center text-amber-400 shrink-0 mt-0.5">
                 <KeyRound className="h-4 w-4" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">
                   {L('Access & Security', 'Akses & Keamanan Panel')}
                 </h2>
-                <p className="text-[11px] text-[var(--text-muted)]">
+                <p className="text-[11px] text-[var(--text-muted)] leading-snug mt-0.5">
                   {L('Change Web UI password (PBKDF2-SHA256) and manage 2FA', 'Ubah kata sandi panel (PBKDF2-SHA256) dan kelola 2FA')}
                 </p>
               </div>
             </div>
             <span
-              className={`px-2 py-0.5 rounded-md text-[10px] font-mono border shrink-0 ${
+              className={`px-2 py-0.5 rounded-md text-[10px] font-mono border shrink-0 whitespace-nowrap ${
                 settings?.has_password_override
                   ? 'bg-sky-500/12 border-sky-500/25 text-sky-300'
                   : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-muted)]'
@@ -668,11 +666,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex justify-end pt-1">
             <button
               type="submit"
               disabled={savingPass}
-              className="px-4 py-2 rounded-xl text-xs aurora-btn-primary inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-xl text-xs aurora-btn-primary inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <KeyRound className="h-3.5 w-3.5" />
               {savingPass ? L('Updating...', 'Memperbarui...') : L('Update Password', 'Ubah Kata Sandi')}
@@ -681,112 +679,170 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </form>
 
         {/* 3. Alert Thresholds & Push Notifications */}
-        <div className="aurora-card rounded-2xl p-5 space-y-5">
-          <form onSubmit={saveThresholds} className="space-y-4">
-            <div className="flex items-center gap-2.5">
-              <div className="h-8 w-8 rounded-xl bg-cyan-500/12 border border-cyan-500/25 flex items-center justify-center text-cyan-400">
+        <div className="aurora-card rounded-2xl p-4 sm:p-5 space-y-5">
+          <form onSubmit={saveThresholds} className="space-y-3.5">
+            <div className="flex items-start gap-2.5">
+              <div className="h-8 w-8 rounded-xl bg-cyan-500/12 border border-cyan-500/25 flex items-center justify-center text-cyan-400 shrink-0 mt-0.5">
                 <Sliders className="h-4 w-4" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">
                   {L('Alert Thresholds & Channels', 'Ambang Peringatan & Notifikasi')}
                 </h2>
-                <p className="text-[11px] text-[var(--text-muted)]">
+                <p className="text-[11px] text-[var(--text-muted)] leading-snug mt-0.5">
                   {L('Customize RAM, Disk, and TLS certificate alert triggers', 'Atur batas peringatan RAM, Disk, dan masa berlaku sertifikat TLS')}
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-[10.5px] font-mono text-[var(--text-muted)] mb-1">
-                  {L('RAM Warn (%)', 'RAM Peringatan (%)')}
-                </label>
-                <input
-                  type="number"
-                  min={50}
-                  max={95}
-                  value={ramWarn}
-                  onChange={(e) => setRamWarn(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl text-xs font-mono aurora-elevated text-[var(--text-primary)] focus:outline-none focus:border-sky-400"
-                />
+            {/* Semantically grouped threshold rows: RAM pair, Disk pair, SSL expiry */}
+            <div className="space-y-2.5">
+              {/* RAM Pair */}
+              <div className="aurora-elevated rounded-xl p-3 space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-mono">
+                  <span className="font-semibold text-[var(--text-primary)]">{L('Memory (RAM)', 'Memori (RAM)')}</span>
+                  <span className="text-[10px] text-[var(--text-muted)]">50% – 99%</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[10.5px] font-mono text-amber-300/90 mb-1">
+                      {L('Warning (%)', 'Peringatan (%)')}
+                    </label>
+                    <input
+                      type="number"
+                      min={50}
+                      max={95}
+                      value={ramWarn}
+                      onChange={(e) => setRamWarn(Number(e.target.value))}
+                      className="w-full px-3 py-1.5 rounded-lg text-xs font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-sky-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-mono text-rose-400/90 mb-1">
+                      {L('Critical (%)', 'Kritis (%)')}
+                    </label>
+                    <input
+                      type="number"
+                      min={55}
+                      max={99}
+                      value={ramCrit}
+                      onChange={(e) => setRamCrit(Number(e.target.value))}
+                      className="w-full px-3 py-1.5 rounded-lg text-xs font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-rose-400"
+                    />
+                  </div>
+                </div>
               </div>
-              <div>
-                <label className="block text-[10.5px] font-mono text-rose-400/90 mb-1">
-                  {L('RAM Critical (%)', 'RAM Kritis (%)')}
-                </label>
-                <input
-                  type="number"
-                  min={55}
-                  max={99}
-                  value={ramCrit}
-                  onChange={(e) => setRamCrit(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl text-xs font-mono aurora-elevated text-[var(--text-primary)] focus:outline-none focus:border-sky-400"
-                />
+
+              {/* Disk Pair */}
+              <div className="aurora-elevated rounded-xl p-3 space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-mono">
+                  <span className="font-semibold text-[var(--text-primary)]">{L('Storage (Root Disk)', 'Penyimpanan (Disk)')}</span>
+                  <span className="text-[10px] text-[var(--text-muted)]">50% – 99%</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[10.5px] font-mono text-amber-300/90 mb-1">
+                      {L('Warning (%)', 'Peringatan (%)')}
+                    </label>
+                    <input
+                      type="number"
+                      min={50}
+                      max={95}
+                      value={diskWarn}
+                      onChange={(e) => setDiskWarn(Number(e.target.value))}
+                      className="w-full px-3 py-1.5 rounded-lg text-xs font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-sky-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-mono text-rose-400/90 mb-1">
+                      {L('Critical (%)', 'Kritis (%)')}
+                    </label>
+                    <input
+                      type="number"
+                      min={55}
+                      max={99}
+                      value={diskCrit}
+                      onChange={(e) => setDiskCrit(Number(e.target.value))}
+                      className="w-full px-3 py-1.5 rounded-lg text-xs font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-rose-400"
+                    />
+                  </div>
+                </div>
               </div>
-              <div>
-                <label className="block text-[10.5px] font-mono text-[var(--text-muted)] mb-1">
-                  {L('SSL Warning (days)', 'SSL Peringatan (hari)')}
-                </label>
-                <input
-                  type="number"
-                  min={3}
-                  max={60}
-                  value={sslDays}
-                  onChange={(e) => setSslDays(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl text-xs font-mono aurora-elevated text-[var(--text-primary)] focus:outline-none focus:border-sky-400"
-                />
+
+              {/* TLS / SSL Expiry */}
+              <div className="aurora-elevated rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-mono font-semibold text-[var(--text-primary)]">
+                    {L('TLS / SSL Certificate Warning', 'Peringatan Sertifikat TLS / SSL')}
+                  </div>
+                  <div className="text-[10.5px] text-[var(--text-muted)]">
+                    {L('Notify when remaining validity drops below days', 'Beri peringatan jika sisa masa berlaku kurang dari')}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {[7, 14, 30].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setSslDays(d)}
+                      className={`px-2 py-1.5 rounded-lg text-[11px] font-mono border cursor-pointer transition-colors ${
+                        sslDays === d
+                          ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {d}{L('d', 'h')}
+                    </button>
+                  ))}
+                  <input
+                    type="number"
+                    min={3}
+                    max={60}
+                    value={sslDays}
+                    onChange={(e) => setSslDays(Number(e.target.value))}
+                    aria-label={L('SSL warning days', 'Hari peringatan SSL')}
+                    className="w-16 px-2.5 py-1.5 rounded-lg text-xs font-mono text-center bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-sky-400"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-[10.5px] font-mono text-[var(--text-muted)] mb-1">
-                  {L('Disk Warn (%)', 'Disk Peringatan (%)')}
-                </label>
-                <input
-                  type="number"
-                  min={50}
-                  max={95}
-                  value={diskWarn}
-                  onChange={(e) => setDiskWarn(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl text-xs font-mono aurora-elevated text-[var(--text-primary)] focus:outline-none focus:border-sky-400"
-                />
-              </div>
-              <div>
-                <label className="block text-[10.5px] font-mono text-rose-400/90 mb-1">
-                  {L('Disk Critical (%)', 'Disk Kritis (%)')}
-                </label>
-                <input
-                  type="number"
-                  min={55}
-                  max={99}
-                  value={diskCrit}
-                  onChange={(e) => setDiskCrit(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl text-xs font-mono aurora-elevated text-[var(--text-primary)] focus:outline-none focus:border-sky-400"
-                />
-              </div>
-              <div className="flex items-end">
-                <button
-                  type="submit"
-                  disabled={savingThresholds}
-                  className="w-full px-3 py-2 rounded-xl text-xs aurora-btn-primary inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  {savingThresholds ? '...' : L('Save', 'Simpan')}
-                </button>
-              </div>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setRamWarn(90)
+                  setRamCrit(95)
+                  setDiskWarn(85)
+                  setDiskCrit(93)
+                  setSslDays(14)
+                }}
+                className="text-[11px] font-mono text-[var(--text-muted)] hover:text-sky-400 cursor-pointer self-center sm:self-auto"
+              >
+                {L('Reset to defaults (90/95 · 85/93 · 14d)', 'Kembalikan standar (90/95 · 85/93 · 14h)')}
+              </button>
+              <button
+                type="submit"
+                disabled={savingThresholds}
+                className="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-xl text-xs aurora-btn-primary inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {savingThresholds ? L('Saving...', 'Menyimpan...') : L('Save Thresholds', 'Simpan Ambang')}
+              </button>
             </div>
           </form>
 
           <div className="border-t border-[var(--border-subtle)] pt-4 space-y-3">
             {/* Web Push PWA Channel */}
             <div className="aurora-elevated rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <Bell className="h-3.5 w-3.5 text-sky-400 shrink-0" />
-                  <span className="text-xs font-semibold text-[var(--text-primary)]">
-                    {L('Browser Web Push (PWA)', 'Notifikasi Push Browser (PWA)')}
+                  <span className="text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap">
+                    {L('Web Push (PWA)', 'Push Browser (PWA)')}
                   </span>
                   <span
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono whitespace-nowrap shrink-0 ${
                       pushSubscribed
                         ? 'bg-sky-500/15 text-sky-300'
                         : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
@@ -797,7 +853,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       : `${pushSubsCount} ${L('devices', 'perangkat')}`}
                   </span>
                 </div>
-                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-snug">
                   {L(
                     'Native VAPID encrypted push alerts on desktop & mobile without Telegram.',
                     'Alert push terenkripsi VAPID langsung di HP & desktop tanpa perlu Telegram.'
@@ -809,7 +865,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   onClick={handleToggleWebPush}
                   disabled={pushBusy}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-mono inline-flex items-center gap-1.5 border cursor-pointer disabled:opacity-50 ${
+                  className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-mono inline-flex items-center justify-center gap-1.5 border cursor-pointer disabled:opacity-50 whitespace-nowrap ${
                     pushSubscribed
                       ? 'bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/15'
                       : 'bg-sky-500/15 border-sky-400/35 text-sky-300 hover:bg-sky-500/20'
@@ -820,13 +876,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     ? '...'
                     : pushSubscribed
                     ? L('Disable', 'Matikan')
-                    : L('Enable Push', 'Aktifkan Push')}
+                    : L('Enable Push', 'Aktifkan')}
                 </button>
                 <button
                   type="button"
                   onClick={handleTestPush}
                   disabled={pushTestBusy || (!demoMode && pushSubsCount === 0 && !pushSubscribed)}
-                  className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-40"
+                  className="px-3 py-1.5 rounded-lg text-xs font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-40 whitespace-nowrap"
                 >
                   {pushTestBusy ? '...' : L('Test', 'Uji')}
                 </button>
@@ -835,14 +891,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             {/* Telegram Bot Channel */}
             <div className="aurora-elevated rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <Send className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
-                  <span className="text-xs font-semibold text-[var(--text-primary)]">
+                  <span className="text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap">
                     Telegram Bot
                   </span>
                   <span
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono whitespace-nowrap shrink-0 ${
                       settings?.telegram_configured
                         ? 'bg-sky-500/15 text-sky-300'
                         : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
@@ -853,39 +909,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       : L('Not Configured', 'Belum Diatur')}
                   </span>
                 </div>
-                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-snug">
                   {appConfig?.bot_username
                     ? `@${appConfig.bot_username} · ${L('Interactive NOC & alert channel', 'Saluran alert & kontrol NOC interaktif')}`
                     : L('Configure TG_BOT_TOKEN & TG_CHAT_ID in Hub env', 'Atur TG_BOT_TOKEN & TG_CHAT_ID di env Hub')}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleTestTelegram}
-                disabled={tgBusy || (!demoMode && !settings?.telegram_configured)}
-                className="px-3 py-1.5 rounded-lg text-xs font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-cyan-400 cursor-pointer disabled:opacity-40 shrink-0"
-              >
-                {tgBusy ? '...' : L('Send Test', 'Kirim Uji')}
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleTestTelegram}
+                  disabled={tgBusy || (!demoMode && !settings?.telegram_configured)}
+                  className="flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-cyan-400 cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                >
+                  {tgBusy ? '...' : L('Send Test', 'Kirim Uji')}
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
         {/* 4. System, Backup & Diagnostics */}
-        <div className="aurora-card rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="h-8 w-8 rounded-xl bg-sky-500/12 border border-sky-500/25 flex items-center justify-center text-sky-400">
-                <Database className="h-4 w-4" />
-              </div>
-              <div>
-                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  {L('System, Backup & Diagnostics', 'Sistem, Backup & Diagnostik')}
-                </h2>
-                <p className="text-[11px] text-[var(--text-muted)]">
-                  {L('Version status, SQLite snapshot, JSON config portability, and safe issue report', 'Versi terpasang, backup SQLite, ekspor/impor JSON, dan laporan debug aman')}
-                </p>
-              </div>
+        <div className="aurora-card rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="flex items-start gap-2.5">
+            <div className="h-8 w-8 rounded-xl bg-sky-500/12 border border-sky-500/25 flex items-center justify-center text-sky-400 shrink-0 mt-0.5">
+              <Database className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                {L('System, Backup & Diagnostics', 'Sistem, Backup & Diagnostik')}
+              </h2>
+              <p className="text-[11px] text-[var(--text-muted)] leading-snug mt-0.5">
+                {L('Version status, SQLite snapshot, JSON config portability, and safe issue report', 'Versi terpasang, backup SQLite, ekspor/impor JSON, dan laporan debug aman')}
+              </p>
             </div>
           </div>
 
@@ -931,14 +987,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           {/* Backup & Config Export/Import Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {demoMode ? (
               <button
                 type="button"
                 onClick={() =>
                   onNotify(L('SQLite backup download is disabled in public demo mode.', 'Unduh backup SQLite dinonaktifkan pada mode demo publik.'))
                 }
-                className="px-3 py-2.5 rounded-xl aurora-elevated text-xs font-mono text-[var(--text-muted)] flex items-center justify-center gap-1.5 cursor-pointer opacity-75"
+                className="col-span-2 sm:col-span-1 px-3 py-2.5 rounded-xl aurora-elevated text-xs font-mono text-[var(--text-muted)] flex items-center justify-center gap-1.5 cursor-pointer opacity-75"
               >
                 <Download className="h-3.5 w-3.5" /> Backup .db
               </button>
@@ -946,7 +1002,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <a
                 href="/api/system/backup.db"
                 download
-                className="px-3 py-2.5 rounded-xl aurora-elevated hover:border-sky-400/35 text-xs font-mono text-[var(--text-primary)] flex items-center justify-center gap-1.5 transition-colors"
+                className="col-span-2 sm:col-span-1 px-3 py-2.5 rounded-xl aurora-elevated hover:border-sky-400/35 text-xs font-mono text-[var(--text-primary)] flex items-center justify-center gap-1.5 transition-colors"
               >
                 <Download className="h-3.5 w-3.5 text-sky-400" /> Backup .db
               </a>
