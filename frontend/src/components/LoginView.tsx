@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, ShieldCheck, User } from 'lucide-react'
 import { api } from '../lib/api'
 import { useI18n } from '../lib/i18n'
@@ -10,11 +10,18 @@ export const LoginView: React.FC<{
   onSuccess: (username: string) => void
 }> = ({ appName = 'OCI-MonitorAnything', demoMode = false, onSuccess }) => {
   const { L } = useI18n()
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
+  const [username, setUsername] = useState(demoMode ? 'admin' : '')
+  const [password, setPassword] = useState(demoMode ? 'demo' : '')
   const [showPass, setShowPass] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (demoMode && !username && !password) {
+      setUsername('admin')
+      setPassword('demo')
+    }
+  }, [demoMode])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -61,8 +68,8 @@ export const LoginView: React.FC<{
 
         <form onSubmit={handleSubmit} className="luxury-hero rounded-2xl p-6 sm:p-7 space-y-4">
           {demoMode && (
-            <div className="rounded-xl px-3 py-2 text-xs font-mono bg-amber-500/10 border border-amber-500/25 text-amber-300">
-              {L('Demo mode active — credentials: admin / demo', 'Mode demo aktif — login: admin / demo')}
+            <div className="rounded-xl px-3 py-2 text-xs font-mono bg-sky-500/10 border border-sky-400/25 text-sky-300">
+              {L('Live Demo — credentials pre-filled (admin / demo)', 'Demo Langsung — akun sudah terisi (admin / demo)')}
             </div>
           )}
 
@@ -126,7 +133,11 @@ export const LoginView: React.FC<{
             disabled={loading}
             className="w-full py-2.5 px-4 rounded-xl aurora-btn-primary text-sm flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer mt-1"
           >
-            {loading ? L('Verifying...', 'Memverifikasi...') : L('Sign In', 'Masuk')}
+            {loading
+              ? L('Verifying...', 'Memverifikasi...')
+              : demoMode
+              ? L('Enter Live Demo', 'Masuk Demo Langsung')
+              : L('Sign In', 'Masuk')}
             {!loading && <ArrowRight className="h-4 w-4" />}
           </button>
         </form>

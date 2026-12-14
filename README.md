@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="https://ocima-demo.whxxyu.pl"><img src="https://img.shields.io/badge/Live%20Demo-ocima--demo.whxxyu.pl-0ea5e9?labelColor=0f172a" alt="Live Demo" /></a>
   <a href="https://github.com/whxxyu/OCI-MonitorAnything/releases/latest"><img src="https://img.shields.io/github/v/release/whxxyu/OCI-MonitorAnything?display_name=tag&labelColor=0f172a&color=0284c7" alt="Release" /></a>
   <a href="backend/go.mod"><img src="https://img.shields.io/badge/Go-1.27-38bdf8?labelColor=0f172a" alt="Go 1.27" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b?labelColor=0f172a" alt="MIT License" /></a>
@@ -10,7 +11,8 @@
 
 <p align="center">
   Self-hosted control plane, Always Free cost guard, and interactive Telegram bot for <strong>Oracle Cloud Infrastructure (OCI)</strong>.<br />
-  Runs on <strong>1 server (All-in-One)</strong> or scales to <strong>2..N servers</strong> across regions and tenancies in under 25 MB RAM.
+  Runs on <strong>1 server (All-in-One)</strong> or scales to <strong>2..N servers</strong> across regions and tenancies in under 25 MB RAM.<br />
+  <a href="https://ocima-demo.whxxyu.pl"><strong>Try the Live Demo →</strong></a> <code>admin / demo</code>
 </p>
 
 <p align="center">
@@ -106,7 +108,7 @@ docker compose -f docker-compose.agent.yml up -d
 
 ### Just Want to Preview? (Demo Mode)
 
-Try locally with simulated OCI servers — no Oracle Cloud account needed:
+Try the **[Live Demo](https://ocima-demo.whxxyu.pl)** directly in your browser (credentials pre-filled: `admin` / `demo`), or run locally with simulated OCI servers:
 
 ```bash
 # With Docker:

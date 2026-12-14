@@ -135,7 +135,9 @@ func main() {
 		if cfg.PortalURL == "" {
 			cfg.PortalURL = "http://" + cfg.Bind
 		}
-		cfg.CookieSecure = false
+		if strings.TrimSpace(os.Getenv("COOKIE_SECURE")) == "" {
+			cfg.CookieSecure = strings.HasPrefix(cfg.PortalURL, "https://")
+		}
 		cfg.TGEnabled = false
 	} else {
 		if cfg.PanelPassword == "" {
@@ -698,6 +700,10 @@ func (h *Hub) handleTelegramAuth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Hub) handleAgentWS(w http.ResponseWriter, r *http.Request) {
+	if h.cfg.DemoMode {
+		http.Error(w, "agent connections disabled in demo mode", http.StatusForbidden)
+		return
+	}
 	authHdr := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if subtle.ConstantTimeCompare([]byte(authHdr), []byte(h.cfg.AgentToken)) != 1 {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -1643,6 +1649,12 @@ func (h *Hub) handleProbes(w http.ResponseWriter, r *http.Request, user string) 
 		}
 		if req.Category == "" {
 			req.Category = "app"
+		}
+		if h.cfg.DemoMode {
+			if existing, err := h.store.ListProbeViews(); err == nil && len(existing) >= 12 {
+				writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": telegram.L("Demo endpoint limit reached (max 12)", "Batas endpoint demo tercapai (maks 12)")})
+				return
+			}
 		}
 		id, err := h.store.CreateProbe(req)
 		if err != nil {
