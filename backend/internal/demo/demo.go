@@ -100,16 +100,15 @@ func Seed(st *store.Store, nodeCount int) []protocol.NodeMeta {
 		_ = st.UpsertNode(meta, now)
 		metas = append(metas, meta)
 
-		// 24h metric samples (every 5 minutes)
-		for step := 288; step >= 0; step-- {
-			ts := now - int64(step*300)
-			wave := math.Sin(float64(step)/9.0+float64(i)) * 4.5
+		// Seed rolling 24h metrics: 5-min cadence for 24h..1h ago, 1-min cadence for last 1h (dense 15m & 1h charts)
+		insertDemoPoint := func(ts int64, seq int) {
+			wave := math.Sin(float64(seq)/9.0+float64(i)) * 4.5
 			spike := 0.0
-			if step%47 == 0 {
+			if seq%47 == 0 {
 				spike = 11.0
 			}
 			cpu := math.Max(15, math.Min(92, sp.CPU+wave+spike))
-			ram := math.Max(18, math.Min(80, sp.RAM+math.Cos(float64(step)/18.0)*2.1))
+			ram := math.Max(18, math.Min(80, sp.RAM+math.Cos(float64(seq)/18.0)*2.1))
 			ramUsed := uint64(float64(meta.RAMTotalBytes) * ram / 100.0)
 			diskUsed := uint64(float64(meta.DiskTotalBytes) * sp.DiskPct / 100.0)
 			_ = st.InsertMetric(protocol.MetricSample{
@@ -139,6 +138,12 @@ func Seed(st *store.Store, nodeCount int) []protocol.NodeMeta {
 				ProcsTotal:   248 + i*31,
 				ProcsRunning: 2,
 			})
+		}
+		for step := 288; step > 12; step-- {
+			insertDemoPoint(now-int64(step*300), step)
+		}
+		for min := 60; min >= 0; min-- {
+			insertDemoPoint(now-int64(min*60), min)
 		}
 
 		// 30-day zero-cost FinOps snapshot
@@ -293,11 +298,11 @@ func BuildLiveSample(meta protocol.NodeMeta, idx int, tick int) (protocol.Metric
 		DiskUsed:     diskUsed,
 		DiskTotal:    meta.DiskTotalBytes,
 		DiskUsedPct:  math.Round(diskPct*10) / 10,
-		DiskReadBPS:  142 * 1024,
-		DiskWriteBPS: 318 * 1024,
-		NetRxBPS:     82 * 1024,
-		NetTxBPS:     128 * 1024,
-		TCPEstab:     78 + idx*14,
+		DiskReadBPS:  (125 + math.Abs(wave)*26) * 1024,
+		DiskWriteBPS: (290 + math.Abs(wave)*38) * 1024,
+		NetRxBPS:     (72 + math.Abs(wave)*22) * 1024,
+		NetTxBPS:     (112 + math.Abs(wave)*28) * 1024,
+		TCPEstab:     72 + idx*14 + int(math.Abs(wave)*4),
 		TCPListen:    14,
 		UptimeSec:    int64(18*86400 + 6*3600 + tick*3),
 		ProcsTotal:   264,

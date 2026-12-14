@@ -358,7 +358,7 @@ func main() {
 }
 
 func (h *Hub) startDemoTicker(ctx context.Context, metas []protocol.NodeMeta) {
-	updateDemo := func(tick int) {
+	updateDemo := func(tick int, persistMetric bool) {
 		h.liveMu.Lock()
 		for i, meta := range metas {
 			m, procs, svcs, sec := demo.BuildLiveSample(meta, i, tick)
@@ -368,12 +368,16 @@ func (h *Hub) startDemoTicker(ctx context.Context, metas []protocol.NodeMeta) {
 			c.Connected = true
 			c.SparkCPU = appendRing(c.SparkCPU, m.CPUPct, 40)
 			c.SparkRAM = appendRing(c.SparkRAM, m.RAMPct, 40)
-			c.SparkNet = appendRing(c.SparkNet, 1.6, 40)
+			netMbps := (m.NetRxBPS + m.NetTxBPS) * 8.0 / 1_000_000.0
+			c.SparkNet = appendRing(c.SparkNet, float64(int(netMbps*100))/100.0, 40)
 			c.Processes = procs
 			c.Services = svcs
 			secCopy := sec
 			c.Security = &secCopy
 			_ = h.store.TouchNode(meta.ID, time.Now().Unix())
+			if persistMetric {
+				_ = h.store.InsertMetric(mCopy)
+			}
 		}
 		h.interconnect = demo.Interconnect(metas)
 		h.liveMu.Unlock()
@@ -390,7 +394,7 @@ func (h *Hub) startDemoTicker(ctx context.Context, metas []protocol.NodeMeta) {
 		}
 	}
 	h.liveMu.Unlock()
-	updateDemo(24)
+	updateDemo(24, false)
 	go func() {
 		t := time.NewTicker(4 * time.Second)
 		defer t.Stop()
@@ -400,10 +404,12 @@ func (h *Hub) startDemoTicker(ctx context.Context, metas []protocol.NodeMeta) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				updateDemo(tick)
+				// Persist 1 rolling metric point per minute (every 15 ticks x 4s) so 15m/1h/6h/24h charts never go empty
+				updateDemo(tick, tick%15 == 0)
 				h.broadcastOverview()
 				if tick%75 == 0 {
 					_ = h.store.PruneDemoSessions(250)
+					_ = h.store.PruneDemoMetrics(25 * 3600)
 				}
 				tick++
 			}

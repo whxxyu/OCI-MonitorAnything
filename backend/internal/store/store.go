@@ -783,6 +783,16 @@ func (s *Store) PruneDemoSessions(maxRows int) error {
 	return err
 }
 
+// PruneDemoMetrics keeps rolling demo time-series bounded so public demo SQLite never grows unbounded.
+func (s *Store) PruneDemoMetrics(maxAgeSec int64) error {
+	if maxAgeSec < 3600 {
+		maxAgeSec = 25 * 3600
+	}
+	cutoff := time.Now().Unix() - maxAgeSec
+	_, err := s.db.Exec(`DELETE FROM metrics WHERE ts < ?`, cutoff)
+	return err
+}
+
 func (s *Store) PruneOldData() error {
 	now := time.Now().Unix()
 	cutoff30d := now - 30*86400
