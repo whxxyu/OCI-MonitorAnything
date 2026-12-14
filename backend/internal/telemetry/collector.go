@@ -40,15 +40,15 @@ type Collector struct {
 	managedUnits      []managedUnit
 	controllableUnits map[string]bool
 
-	mu          sync.Mutex
-	prevTotal   *cpuTimes
-	prevCores   map[string]cpuTimes
-	prevNetTS   time.Time
-	prevNetRx   uint64
-	prevNetTx   uint64
-	prevDiskTS  time.Time
-	prevDiskRd  uint64
-	prevDiskWr  uint64
+	mu            sync.Mutex
+	prevTotal     *cpuTimes
+	prevCores     map[string]cpuTimes
+	prevNetTS     time.Time
+	prevNetRx     uint64
+	prevNetTx     uint64
+	prevDiskTS    time.Time
+	prevDiskRd    uint64
+	prevDiskWr    uint64
 	prevProcTS    time.Time
 	prevProcCPU   map[int]uint64
 	clkTck        float64
@@ -1118,4 +1118,3 @@ func (c *Collector) JournalVacuum(ctx context.Context) protocol.RPCRunbookRespon
 		Output: strings.TrimSpace(string(out)),
 	}
 }
-

@@ -219,7 +219,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
     statusDot: n.status as 'online' | 'offline',
     meta:
       (n.live?.containers?.length ?? 0) > 0
-        ? `${n.live?.services?.length ?? 0} · ${n.live?.containers?.length}🐳`
+        ? `${n.live?.services?.length ?? 0}+${n.live?.containers?.length}`
         : String(n.live?.services?.length ?? 0),
   }))
 

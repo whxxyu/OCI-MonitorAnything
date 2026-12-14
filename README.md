@@ -23,11 +23,13 @@
 
 ## Highlights
 
-- **1-Instance & Multi-Instance Universal** — Deploy All-in-One on a single Always Free VM or connect multiple OCI instances across different regions and separate tenancies.
+- **1-Instance & Multi-Instance Universal** — Deploy All-in-One on a single Always Free VM or connect multiple OCI instances across different regions and separate tenancies, with automatic WebSocket Ping/Pong RTT fallback for firewalled or tunneled agents.
 - **100% Native Go OCI FinOps (`oci-go-sdk/v65`)** — Authenticates via Instance Principal (`IMDSv2`) with automatic **Free Tier (`2 OCPU / 12 GB`) vs PAYG (`4 OCPU / 24 GB`)** detection. No API keys on disk, no Python runtime, no OCI CLI.
 - **Automatic `$0.01` Budget Guard + Manual Edit** — Auto-detects your OCI Console owner email and creates an idempotent `$0.01` budget alert (`oci-monitor-anything-free-guard`). Adjust anytime via Web UI, Telegram (`/budget`), or CLI (`--setup-budget`).
 - **7-Day OCI Idle Reclaim Protection** — Monitors official OCI `p95` CPU & RAM metrics against Oracle's `20%` reclaim threshold.
-- **Single-Binary & Multi-Arch Docker (`~10 MB`)** — Full bilingual (`EN` / `ID`) React dashboard embedded inside `oci-ma-hub`, paired with a static `~9 MB` `oci-ma-agent` — available as native binaries or pre-built GHCR Docker images (`linux/arm64` & `linux/amd64`).
+- **Systemd & Optional Docker Container Monitoring** — Inspects Linux systemd units + live `journalctl` logs, and auto-detects Docker containers (`/var/run/docker.sock`) with per-container CPU/RAM, live `docker logs`, restart controls, and crash-loop alerts.
+- **Security & Privacy First** — Optional **TOTP 2FA** (RFC 6238, offline QR + CLI `--reset-2fa`), 1-click **Privacy Mode** (`Eye` toggle to hide IPs, OCIDs, URLs, emails, and tokens for safe screenshots), SHA-256 hashed session tokens, SSRF guard on HTTP probes, trusted-proxy rate limiting, and Strict CSP.
+- **Single-Binary & Multi-Arch Docker (`~10 MB`)** — Full bilingual (`EN` / `ID`) React dashboard with lazy-loaded views embedded inside `oci-ma-hub`, paired with a static `~9 MB` `oci-ma-agent` — available as native binaries or pre-built GHCR Docker images (`linux/arm64` & `linux/amd64`).
 - **Telegram Bot & Zero-Trust Mini App** — Instant inline navigation across 13 commands, native HTML tables, Go-rendered `1080×840` PNG telemetry digests, Daily Free-Tier Reports, and HMAC-SHA256 Mini App auto-login.
 
 ---
@@ -38,8 +40,8 @@ Choose how you want to run **OCI-MonitorAnything** on your OCI server:
 
 | Method | Best For | What's Included |
 |---|---|---|
-| **Native (`install.sh`)** | Most OCI VMs *(Recommended)* | All metrics, OCI FinOps, Telegram + host service & log controls |
-| **Docker (`ghcr.io`)** | Docker / Portainer users | All metrics, OCI FinOps, Telegram — zero host setup |
+| **Native (`install.sh`)** | Most OCI VMs *(Recommended)* | All metrics, OCI FinOps, Telegram, host systemd & Docker container controls |
+| **Docker (`ghcr.io`)** | Docker / Portainer users | All metrics, OCI FinOps, Telegram & Docker container monitoring — zero host setup |
 
 ### Option 1 — Native (1-Line Install)
 

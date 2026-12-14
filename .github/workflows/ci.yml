@@ -38,11 +38,12 @@ jobs:
           cp -r frontend/dist/* backend/internal/webui/dist/
           touch backend/internal/webui/dist/.gitkeep
 
-      - name: Go vet & tests
+      - name: Go format, vet & race tests
         working-directory: backend
         run: |
+          test -z "$(gofmt -l .)"
           go vet ./...
-          go test ./...
+          go test -race -count=1 ./...
 
       - name: Build Hub & Agent binaries
         working-directory: backend

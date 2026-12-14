@@ -155,14 +155,14 @@ func New(st *store.Store, onDone func([]protocol.ProbeView)) *Prober {
 	}
 }
 
-// DefaultProbes returns initial probes from explicit config, or a single self-health probe when PORTAL_URL is set.
+// DefaultProbes returns initial probes from explicit config, or a single self-health probe when PORTAL_URL is a valid public URL.
 func DefaultProbes(portalURL string, configured []protocol.ProbeConfig) []protocol.ProbeConfig {
 	if len(configured) > 0 {
 		return configured
 	}
-	if portalURL != "" && (len(portalURL) > 8) {
+	if portalURL != "" && len(portalURL) > 8 && ValidateTargetURL(portalURL) == nil {
 		return []protocol.ProbeConfig{
-			{Name: "OCI-MonitorAnything", URL: portalURL + "/api/healthz", NodeHint: "", Category: "ops", Enabled: true},
+			{Name: "OCI-MonitorAnything", URL: strings.TrimRight(portalURL, "/") + "/api/healthz", NodeHint: "", Category: "ops", Enabled: true},
 		}
 	}
 	return nil

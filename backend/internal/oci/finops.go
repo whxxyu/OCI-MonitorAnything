@@ -823,7 +823,9 @@ func fetchA1MonthlyHoursRaw(ctx context.Context, client usageapi.UsageapiClient,
 
 // BuildA1HoursSection formats monthly A1 compute hours with accurate end-of-month projection.
 // When active running A1 capacity is known, projects exact 24/7 burn through month-end (UTC):
-//   projected = used + (runningCapacity * remainingHoursInMonth)
+//
+//	projected = used + (runningCapacity * remainingHoursInMonth)
+//
 // Falls back to linear month-to-date extrapolation only when active capacity is unavailable.
 func BuildA1HoursSection(ocpuH, gbH, runningOCPU, runningRAM, ocpuLim, gbLim float64, now time.Time) *protocol.FinOpsSection {
 	if ocpuH == 0 && gbH == 0 {

@@ -163,6 +163,7 @@ oci-ma-agent --check-oci
 |---|---|---|
 | `oci-ma-agent --check-oci` fails `Instance Principal` or returns `404 NotAuthorizedOrNotFound` | Dynamic Group `oci-monitor-anything-nodes` missing the instance OCID, or policy `oci-monitor-anything-policy` not in Root Compartment, or still propagating (~30s). | Re-check `instance.id` via IMDSv2, ensure Policy is in **Root Compartment**, wait 30s, re-run `oci-ma-agent --check-oci`. |
 | `connected_agents: 0` on Hub | `AGENT_TOKEN` mismatch, wrong `HUB_WS_URL`, or reverse proxy missing `Upgrade`/`Connection` WebSocket headers on `/api/agent/ws`. | Compare `AGENT_TOKEN` in `hub.env` and `agent.env`; inspect `journalctl -u oci-monitor-anything-agent -n 40`; verify Nginx `/api/agent/ws` matches `deploy/nginx/oci-monitor-anything.conf.example`. |
+| Locked out of Web UI after enabling 2FA | Lost authenticator device or clock skew. | Reset 2FA locally via `sudo oci-ma-hub --reset-2fa` (or `docker exec oci-monitor-anything-hub oci-ma-hub --reset-2fa`). |
 | Login succeeds (`200 OK`) but redirects back to Login screen | `COOKIE_SECURE=1` while accessing over plain `http://` (non-HTTPS). | Set `COOKIE_SECURE=0` in `/etc/oci-monitor-anything/hub.env` for plain HTTP testing, or serve behind HTTPS. |
 | Browser SSE `LIVE` badge stays disconnected | Reverse proxy buffering `/api/stream`. | Add `proxy_buffering off; proxy_cache off;` (Nginx) or `flush_interval -1` (Caddy). |
 | Custom app systemd unit not visible | Unit name not in default infrastructure auto-discovery list. | Add `WATCH_SERVICES="myapp.service:My App,worker.service:Worker:ro"` to `/etc/oci-monitor-anything/agent.env` and restart the agent. |
@@ -192,17 +193,19 @@ backend/
     protocol/types.go           # Shared Hub <-> Agent WebSocket & API JSON structs
     oci/finops.go               # 100% Native Go OCI SDK (Usage, Budgets, Monitoring, Compute, Limits, Identity)
     telemetry/collector.go      # Linux /proc, ss, systemd auto-discovery, IMDSv2 metadata
+    telemetry/docker.go         # Pure Go stdlib /var/run/docker.sock container stats, logs & restart
     store/store.go              # SQLite WAL store (nodes, metrics, finops, probes, alerts, audit, settings)
-    prober/prober.go            # Synthetic HTTPS TTFB + TLS certificate expiry prober
-    alert/engine.go             # Bilingual automated alert evaluator
+    prober/prober.go            # SSRF-guarded synthetic HTTPS TTFB + TLS certificate expiry prober
+    alert/engine.go             # Bilingual automated alert evaluator (host, systemd, docker, finops, probes)
     telegram/                   # Bot API client, bilingual HTML views, 1080x840 Go PNG chart renderer
-    auth/                       # Session cookies + Zero-Trust Telegram Mini App HMAC-SHA256 verifier
-    demo/demo.go                # Standalone --demo simulator (1..3 anonymized OCI nodes)
+    auth/                       # SHA-256 sessions, trusted-proxy IP, RFC 6238 TOTP 2FA & Telegram Mini App HMAC
+    demo/demo.go                # Immutable rolling --demo simulator (1..3 anonymized OCI nodes + containers)
     webui/embed.go              # //go:embed all:dist single-binary React SPA mount
 frontend/
   src/
-    App.tsx                     # Adaptive 1-to-N NOC shell, EN/ID switcher, Telegram Mini App auto-login
+    App.tsx                     # Adaptive 1-to-N NOC shell with React.lazy splitting, EN/ID & Privacy Mode
     lib/i18n.ts                 # React I18nProvider, useI18n(), L(en, id), shortCity()
+    lib/privacy.tsx             # Global Privacy Mode context (masks IPs, OCIDs, URLs, emails, tokens)
     lib/api.ts                  # Typed REST client
     components/                 # PulseView, AppsEdgeView, NetworkMeshView, ComputeView, ServicesView,
                                 # StorageView, FinOpsView (Auto-Fill IAM + Edit Budget + Schedule),

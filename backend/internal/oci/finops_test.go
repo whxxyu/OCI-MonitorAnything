@@ -9,17 +9,17 @@ import (
 
 func TestResolveAccountTier(t *testing.T) {
 	cases := []struct {
-		name        string
-		manual      string
-		limOCPU     int64
-		limRAM      int64
-		regions     int
-		ocpuUsed    float64
-		ramUsed     float64
-		costMTD     float64
-		costYest    float64
-		wantTier    string
-		wantSource  string
+		name       string
+		manual     string
+		limOCPU    int64
+		limRAM     int64
+		regions    int
+		ocpuUsed   float64
+		ramUsed    float64
+		costMTD    float64
+		costYest   float64
+		wantTier   string
+		wantSource string
 	}{
 		{"manual free", "free", 80, 512, 2, 4, 24, 0, 0, "free", "manual"},
 		{"manual free_tier alias", "free_tier", 80, 512, 2, 4, 24, 0, 0, "free", "manual"},

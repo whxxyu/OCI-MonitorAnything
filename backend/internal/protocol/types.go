@@ -193,10 +193,10 @@ type FinOpsSnapshot struct {
 }
 
 type RPCUpsertBudgetRequest struct {
-	Name       string  `json:"name,omitempty"`
-	Amount     float64 `json:"amount"`
-	Email      string  `json:"email"`
-	RuleType   string  `json:"rule_type,omitempty"` // ACTUAL | FORECAST
+	Name     string  `json:"name,omitempty"`
+	Amount   float64 `json:"amount"`
+	Email    string  `json:"email"`
+	RuleType string  `json:"rule_type,omitempty"` // ACTUAL | FORECAST
 }
 
 type RPCUpsertBudgetResponse struct {
@@ -343,16 +343,16 @@ type PeerLatency struct {
 }
 
 type InterconnectSnapshot struct {
-	TS           int64           `json:"ts"`
-	HubNodeID    string          `json:"hub_node_id,omitempty"`
-	HubRegion    string          `json:"hub_region,omitempty"`
-	OCIAPIRegion string          `json:"oci_api_region,omitempty"`
-	IDToSGMs     float64         `json:"id_to_sg_ms"`
-	CloudflareMs float64         `json:"cloudflare_ms"`
-	OCIAPIMs     float64         `json:"oci_api_ms"`
-	SGReachable  bool            `json:"sg_reachable"`
-	HistorySGMs  []float64       `json:"history_sg_ms"`
-	Peers        []PeerLatency   `json:"peers"`
+	TS           int64         `json:"ts"`
+	HubNodeID    string        `json:"hub_node_id,omitempty"`
+	HubRegion    string        `json:"hub_region,omitempty"`
+	OCIAPIRegion string        `json:"oci_api_region,omitempty"`
+	IDToSGMs     float64       `json:"id_to_sg_ms"`
+	CloudflareMs float64       `json:"cloudflare_ms"`
+	OCIAPIMs     float64       `json:"oci_api_ms"`
+	SGReachable  bool          `json:"sg_reachable"`
+	HistorySGMs  []float64     `json:"history_sg_ms"`
+	Peers        []PeerLatency `json:"peers"`
 }
 
 type AppConfigPublic struct {
@@ -369,4 +369,3 @@ type AppConfigPublic struct {
 	Version            string `json:"version"`
 	Commit             string `json:"commit,omitempty"`
 }
-

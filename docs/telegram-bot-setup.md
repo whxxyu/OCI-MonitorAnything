@@ -12,7 +12,7 @@
 ## Step 1: Create Your Bot via `@BotFather`
 
 1. Message [@BotFather](https://t.me/BotFather) on Telegram and send `/newbot`.
-2. Choose a display name (e.g. `OCI Fleet Monitor`) and a username (e.g. `my_oci_noc_bot`).
+2. Choose a display name (e.g. `OCI-MonitorAnything`) and a username (e.g. `my_oci_ma_bot`).
 3. Copy the **HTTP API Token** (`123456789:AAH...`).
 
 ## Step 2: Get Your Numeric Telegram User ID
@@ -28,7 +28,7 @@ Edit `/etc/oci-monitor-anything/hub.env`:
 ```env
 PORTAL_URL=https://monitor.example.com
 TG_BOT_TOKEN=123456789:AAH_YOUR_BOT_TOKEN_HERE
-TG_BOT_USERNAME=my_oci_noc_bot
+TG_BOT_USERNAME=my_oci_ma_bot
 TG_CHAT_ID=123456789
 TG_ALERTS_ENABLED=1
 TG_DAILY_DIGEST=1
