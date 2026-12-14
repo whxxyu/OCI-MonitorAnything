@@ -1,15 +1,23 @@
-import React, { useEffect, useState } from 'react'
-import { Check, Copy, PlusCircle, Server, Terminal, X } from 'lucide-react'
+import React, { useEffect, useRef, useState } from 'react'
+import { Check, CheckCircle2, Copy, PlusCircle, Radio, Server, Terminal, X } from 'lucide-react'
+import type { OverviewNode } from '../types'
 import { api } from '../lib/api'
 import { useI18n } from '../lib/i18n'
 import { usePrivacy } from '../lib/privacy'
 
 interface AddNodeModalProps {
   open: boolean
+  nodes?: OverviewNode[]
   onClose: () => void
+  onServerConnected?: (node: OverviewNode) => void
 }
 
-export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, onClose }) => {
+export const AddNodeModal: React.FC<AddNodeModalProps> = ({
+  open,
+  nodes = [],
+  onClose,
+  onServerConnected,
+}) => {
   const { L } = useI18n()
   const { maskCommand, maskURL } = usePrivacy()
   const [nodeId, setNodeId] = useState('')
@@ -19,9 +27,19 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, onClose }) => 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
+  const [connectedNode, setConnectedNode] = useState<OverviewNode | null>(null)
+  const initialIdsRef = useRef<Set<string>>(new Set())
+  const notifiedIdsRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      setConnectedNode(null)
+      return
+    }
+    // Snapshot currently registered servers when modal opens so we can detect any newly connected server live via SSE
+    initialIdsRef.current = new Set(nodes.map((n) => n.id))
+    notifiedIdsRef.current = new Set()
+    setConnectedNode(null)
     setLoading(true)
     setError('')
     api
@@ -33,6 +51,19 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, onClose }) => 
       .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load command'))
       .finally(() => setLoading(false))
   }, [open])
+
+  // Watch live SSE node updates while modal is open and surface an immediate success banner when a new server joins
+  useEffect(() => {
+    if (!open) return
+    const newlyJoined = nodes.find(
+      (n) => !initialIdsRef.current.has(n.id) && (n.status === 'online' || n.live?.connected)
+    )
+    if (newlyJoined && !notifiedIdsRef.current.has(newlyJoined.id)) {
+      notifiedIdsRef.current.add(newlyJoined.id)
+      setConnectedNode(newlyJoined)
+      onServerConnected?.(newlyJoined)
+    }
+  }, [open, nodes, onServerConnected])
 
   if (!open) return null
 
@@ -92,6 +123,42 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, onClose }) => 
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        {/* Live connection detection banner */}
+        {connectedNode ? (
+          <div className="rounded-xl p-3.5 bg-emerald-500/12 border border-emerald-500/35 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-emerald-300">
+                  {L(
+                    `Server "${connectedNode.id}" connected successfully!`,
+                    `Server "${connectedNode.id}" berhasil terhubung!`
+                  )}
+                </div>
+                <div className="text-[11px] font-mono text-emerald-200/80 mt-0.5 truncate">
+                  {connectedNode.region || 'OCI'} · {connectedNode.shape || connectedNode.arch || 'online'}
+                </div>
+              </div>
+            </div>
+            <button
+              onClick={onClose}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer shrink-0"
+            >
+              {L('Done', 'Selesai')}
+            </button>
+          </div>
+        ) : (
+          <div className="rounded-xl px-3.5 py-2 aurora-elevated flex items-center gap-2 text-[11px] font-mono text-[var(--text-muted)]">
+            <Radio className="h-3.5 w-3.5 text-cyan-400 animate-pulse shrink-0" />
+            <span>
+              {L(
+                'Listening live — this dialog will notify you as soon as the new server connects.',
+                'Memantau langsung — notifikasi akan muncul otomatis begitu server baru terhubung.'
+              )}
+            </span>
+          </div>
+        )}
 
         <div className="space-y-2">
           <label className="text-xs font-medium text-[var(--text-secondary)] flex items-center justify-between gap-2">

@@ -297,7 +297,7 @@ func (s *Store) ListNodes() ([]StoredNode, error) {
 	rows, err := s.db.Query(`
 SELECT id, name, region, tenancy_ocid, compartment_ocid, instance_ocid, shape, public_ip, os, kernel, arch, cpu_model, cpu_cores,
        ram_total_bytes, swap_total_bytes, disk_total_bytes, agent_version, last_seen
-FROM nodes ORDER BY id ASC`)
+FROM nodes ORDER BY rowid ASC`)
 	if err != nil {
 		return nil, err
 	}

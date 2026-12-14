@@ -958,7 +958,19 @@ const AppShell: React.FC<{
 
       {addNodeOpen && (
         <Suspense fallback={null}>
-          <AddNodeModal open={addNodeOpen} onClose={() => setAddNodeOpen(false)} />
+          <AddNodeModal
+            open={addNodeOpen}
+            nodes={overview?.nodes ?? []}
+            onClose={() => setAddNodeOpen(false)}
+            onServerConnected={(n) =>
+              notify(
+                L(
+                  `New server "${n.id}" connected (${n.region || 'OCI'}).`,
+                  `Server baru "${n.id}" berhasil terhubung (${n.region || 'OCI'}).`
+                )
+              )
+            }
+          />
         </Suspense>
       )}
     </div>

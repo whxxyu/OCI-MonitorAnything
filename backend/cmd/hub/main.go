@@ -482,9 +482,41 @@ func tcpPingMs(addr string) (float64, bool) {
 	return float64(int(ms*10+0.5)) / 10.0, true
 }
 
+// orderNodes keeps the Hub's primary server first, followed by secondary servers in chronological registration order (rowid ASC).
+func (h *Hub) orderNodes(nodes []store.StoredNode) []store.StoredNode {
+	if len(nodes) <= 1 {
+		return nodes
+	}
+	hubID := strings.TrimSpace(h.cfg.HubNodeID)
+	if hubID == "" && !h.cfg.DemoMode {
+		if hn, err := os.Hostname(); err == nil {
+			hubID = strings.TrimSpace(strings.Split(hn, ".")[0])
+		}
+	}
+	if hubID == "" {
+		return nodes
+	}
+	idx := -1
+	for i, n := range nodes {
+		if n.ID == hubID {
+			idx = i
+			break
+		}
+	}
+	if idx <= 0 {
+		return nodes
+	}
+	ordered := make([]store.StoredNode, 0, len(nodes))
+	ordered = append(ordered, nodes[idx])
+	ordered = append(ordered, nodes[:idx]...)
+	ordered = append(ordered, nodes[idx+1:]...)
+	return ordered
+}
+
 // measureInterconnect dynamically probes Cloudflare, regional OCI API, and every remote peer node (0..N peers).
 func (h *Hub) measureInterconnect() {
-	nodes, _ := h.store.ListNodes()
+	rawNodes, _ := h.store.ListNodes()
+	nodes := h.orderNodes(rawNodes)
 
 	// Identify Hub's own node (explicit HUB_NODE_ID, or local agent, or first node)
 	hubNodeID := h.cfg.HubNodeID
@@ -1235,7 +1267,8 @@ type OverviewNode struct {
 }
 
 func (h *Hub) buildOverview() map[string]interface{} {
-	nodes, _ := h.store.ListNodes()
+	rawNodes, _ := h.store.ListNodes()
+	nodes := h.orderNodes(rawNodes)
 	finopsMap, _ := h.store.ListFinOps()
 	probes, _ := h.store.ListProbeViews()
 	alerts, _ := h.store.ListAlerts(25)
