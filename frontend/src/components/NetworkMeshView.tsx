@@ -11,19 +11,22 @@ import {
   Search,
   Zap,
 } from 'lucide-react'
-import type { InterconnectSnapshot, MetricSample, OverviewNode, PortInfo } from '../types'
+import type { InterconnectSnapshot, MetricSample, NavTab, OverviewNode, PortInfo, ProbeView } from '../types'
 import { api } from '../lib/api'
 import { fmtBitrate } from '../lib/format'
 import { shortCity, useI18n } from '../lib/i18n'
 import { usePrivacy } from '../lib/privacy'
 import { AuroraWave, EnterpriseChart } from './Charts'
+import { NetworkTopologyMap } from './NetworkTopologyMap'
 
 interface NetworkMeshViewProps {
   nodes: OverviewNode[]
   interconnect?: InterconnectSnapshot
+  probes?: ProbeView[]
   selectedNodeId: string
   onSelectNode: (id: string) => void
   onOpenCompute: (nodeId: string) => void
+  onNavigate?: (tab: NavTab) => void
 }
 
 const RANGES = ['15m', '1h', '6h', '24h', '7d', '30d'] as const
@@ -36,9 +39,11 @@ function isPublicBind(addr: string): boolean {
 export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
   nodes,
   interconnect,
+  probes = [],
   selectedNodeId,
   onSelectNode,
   onOpenCompute,
+  onNavigate,
 }) => {
   const { lang, L } = useI18n()
   const { masked, maskIP } = usePrivacy()
@@ -47,6 +52,7 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
   const hubNode = nodes.find((n) => n.id === interconnect?.hub_node_id) || nodes[0]
   const peers = interconnect?.peers ?? []
 
+  const [meshViewMode, setMeshViewMode] = useState<'map' | 'cards'>('map')
   const [selectedPeerId, setSelectedPeerId] = useState<string>('')
   const [range, setRange] = useState<string>('1h')
   const [series, setSeries] = useState<MetricSample[]>([])
@@ -155,14 +161,34 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
               : L('Edge Connectivity & Cloud Reachability', 'Konektivitas Edge & Latensi Jaringan')}
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-[var(--text-secondary)]">
-            <span>
+            <div className="inline-flex p-0.5 rounded-lg aurora-elevated text-[11px]">
+              <button
+                type="button"
+                onClick={() => setMeshViewMode('map')}
+                className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                  meshViewMode === 'map' ? 'subtab-active' : 'text-[var(--text-muted)]'
+                }`}
+              >
+                {L('Topology Map', 'Peta Topologi')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMeshViewMode('cards')}
+                className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                  meshViewMode === 'cards' ? 'subtab-active' : 'text-[var(--text-muted)]'
+                }`}
+              >
+                {L('Links List', 'Daftar Link')}
+              </button>
+            </div>
+            <span className="hidden sm:inline">
               Cloudflare 1.1.1.1:{' '}
               <strong className="text-[var(--text-primary)]">
                 {interconnect?.cloudflare_ms ? `${interconnect.cloudflare_ms.toFixed(1)} ms` : '—'}
               </strong>
             </span>
-            <span className="text-[var(--text-muted)]">·</span>
-            <span>
+            <span className="hidden sm:inline text-[var(--text-muted)]">·</span>
+            <span className="hidden sm:inline">
               OCI API:{' '}
               <strong className="text-[var(--text-primary)]">
                 {interconnect?.oci_api_ms ? `${interconnect.oci_api_ms.toFixed(1)} ms` : '—'}
@@ -171,7 +197,46 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
           </div>
         </div>
 
-        {peers.length === 0 ? (
+        {meshViewMode === 'map' ? (
+          <div className="space-y-4">
+            <NetworkTopologyMap
+              nodes={nodes}
+              interconnect={interconnect}
+              probes={probes}
+              onSelectNode={onSelectNode}
+              onSelectPeer={setSelectedPeerId}
+              onOpenCompute={onOpenCompute}
+              onNavigate={onNavigate}
+            />
+            {activePeer && (
+              <div className="aurora-elevated rounded-xl p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                  <span className="text-[var(--text-secondary)] font-sans font-medium flex items-center gap-1.5">
+                    <Activity className="h-3.5 w-3.5 text-cyan-400" />
+                    {L(
+                      `RTT Trend ${hubCity} ⇄ ${shortCity(activePeer.region, lang) || activePeer.node_id} (30s probe)`,
+                      `Tren RTT ${hubCity} ⇄ ${shortCity(activePeer.region, lang) || activePeer.node_id} (uji tiap 30 dtk)`
+                    )}
+                  </span>
+                  <div className="flex items-center gap-3 text-[11px] text-[var(--text-muted)]">
+                    <span>
+                      min <strong className="text-[var(--text-primary)]">{rttStats.min.toFixed(1)}ms</strong>
+                    </span>
+                    <span>
+                      {L('avg', 'rerata')}{' '}
+                      <strong className="text-cyan-400">{rttStats.avg.toFixed(1)}ms</strong>
+                    </span>
+                    <span>
+                      {L('peak', 'puncak')}{' '}
+                      <strong className="text-[var(--text-primary)]">{rttStats.max.toFixed(1)}ms</strong>
+                    </span>
+                  </div>
+                </div>
+                <AuroraWave data={rttHistory} fromColor="#cbd5e1" toColor="#38bdf8" height={54} />
+              </div>
+            )}
+          </div>
+        ) : peers.length === 0 ? (
           /* Single-Instance Edge Topology */
           <div className="grid grid-cols-1 md:grid-cols-11 gap-3 items-center">
             <div
