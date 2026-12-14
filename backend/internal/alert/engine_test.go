@@ -94,7 +94,17 @@ func TestSSHWatchdogBaselineAndNewSession(t *testing.T) {
 		t.Fatalf("legacy pre-auth tty=ssh session must be ignored, got %d alerts", len(alerts))
 	}
 
-	// Fifth frame: immediate reconnect from same IP within cooldown MUST NOT create duplicate spam alert
+	// Fifth frame: malformed clock-string From ("23:38") MUST be ignored
+	eng.EvaluateSSH("oracle-id", []protocol.SSHSession{
+		{User: "ubuntu", TTY: "pts/0", From: "1.1.1.1", LoginTime: "10:00"},
+		{User: "root", TTY: "203.0.113.10", From: "23:38", LoginTime: "0.00s"},
+	})
+	alerts, _ = st.ListAlerts(10)
+	if len(alerts) != 1 {
+		t.Fatalf("malformed timestamp From must be ignored, got %d alerts", len(alerts))
+	}
+
+	// Sixth frame: immediate reconnect from same IP within cooldown MUST NOT create duplicate spam alert
 	eng.EvaluateSSH("oracle-id", []protocol.SSHSession{
 		{User: "ubuntu", TTY: "pts/0", From: "1.1.1.1", LoginTime: "10:00"},
 		{User: "root", TTY: "pts/2", From: "8.8.8.8", LoginTime: "10:07"},
@@ -102,6 +112,19 @@ func TestSSHWatchdogBaselineAndNewSession(t *testing.T) {
 	alerts, _ = st.ListAlerts(10)
 	if len(alerts) != 1 {
 		t.Fatalf("expected cooldown to suppress burst re-alert from same IP, got %d alerts", len(alerts))
+	}
+
+	// Simulate Hub restart with stale active ssh_login alert left in SQLite -> baseline frame must auto-resolve it
+	if _, _, err := st.UpsertAlert("ssh_login:oracle-sg:root:203.0.113.99", "warning", "oracle-sg", "ssh-watchdog", "SSH login", "stale"); err != nil {
+		t.Fatalf("UpsertAlert: %v", err)
+	}
+	engRestarted := NewEngine(st, nil, false)
+	engRestarted.EvaluateSSH("oracle-sg", nil)
+	alerts, _ = st.ListAlerts(10)
+	for _, a := range alerts {
+		if a.RuleKey == "ssh_login:oracle-sg:root:203.0.113.99" && a.Status != "resolved" {
+			t.Fatalf("expected stale active ssh_login alert to auto-resolve on Hub restart baseline, got %s", a.Status)
+		}
 	}
 }
 

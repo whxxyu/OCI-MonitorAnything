@@ -21,18 +21,33 @@ func parseWOutput(raw string) []protocol.SSHSession {
 	var out []protocol.SSHSession
 	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 4 {
+		if len(fields) < 3 {
 			continue
 		}
-		from := fields[2]
+		var user, tty, from, loginTime string
+		user = fields[0]
+		// Ubuntu 24.04+ (procps-ng 4 + systemd-logind) leaves the TTY column blank for non-TTY SSH sessions
+		// (e.g. `root              198.51.100.10   23:43   0.00s ...`), shifting FROM into fields[1].
+		if net.ParseIP(fields[1]) != nil {
+			tty = "notty"
+			from = fields[1]
+			loginTime = fields[2]
+		} else {
+			if len(fields) < 4 {
+				continue
+			}
+			tty = fields[1]
+			from = fields[2]
+			loginTime = fields[3]
+		}
 		if from == "-" {
 			from = "local"
 		}
 		out = append(out, protocol.SSHSession{
-			User:      fields[0],
-			TTY:       fields[1],
+			User:      user,
+			TTY:       tty,
 			From:      from,
-			LoginTime: fields[3],
+			LoginTime: loginTime,
 		})
 	}
 	return out

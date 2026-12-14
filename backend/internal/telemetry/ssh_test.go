@@ -4,16 +4,20 @@ import "testing"
 
 func TestParseWOutput(t *testing.T) {
 	raw := "root     pts/0    198.51.100.10    18:59   44.00s  0.03s  0.03s -bash\n" +
-		"ubuntu   pts/1    203.0.113.5      19:01    2.00s  0.01s  0.01s tmux attach\n"
+		"ubuntu   pts/1    203.0.113.5      19:01    2.00s  0.01s  0.01s tmux attach\n" +
+		"root              203.0.113.92     23:43           0.00s  0.01s sshd-session: root [priv]\n"
 	got := parseWOutput(raw)
-	if len(got) != 2 {
-		t.Fatalf("expected 2 sessions, got %d", len(got))
+	if len(got) != 3 {
+		t.Fatalf("expected 3 sessions, got %d", len(got))
 	}
 	if got[0].User != "root" || got[0].TTY != "pts/0" || got[0].From != "198.51.100.10" || got[0].LoginTime != "18:59" {
 		t.Fatalf("unexpected session[0]: %+v", got[0])
 	}
 	if got[1].User != "ubuntu" || got[1].TTY != "pts/1" || got[1].From != "203.0.113.5" {
 		t.Fatalf("unexpected session[1]: %+v", got[1])
+	}
+	if got[2].User != "root" || got[2].TTY != "notty" || got[2].From != "203.0.113.92" || got[2].LoginTime != "23:43" {
+		t.Fatalf("unexpected blank-TTY Ubuntu 24.04 session[2]: %+v", got[2])
 	}
 }
 

@@ -3,6 +3,7 @@ package alert
 import (
 	"context"
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -510,7 +511,11 @@ func (e *Engine) EvaluateSSH(nodeID string, sessions []protocol.SSHSession) {
 			continue
 		}
 		// Defense-in-depth: ignore legacy unauthenticated pre-auth fallback entries (tty="ssh" or [priv]/[net])
+		// and malformed clock strings mistakenly parsed as IPs (e.g. "23:38").
 		if tty == "" || strings.EqualFold(tty, "ssh") || strings.Contains(tty, "[") {
+			continue
+		}
+		if strings.Contains(from, ":") && net.ParseIP(from) == nil {
 			continue
 		}
 		key := fmt.Sprintf("%s|%s", user, from)
@@ -524,6 +529,27 @@ func (e *Engine) EvaluateSSH(nodeID string, sessions []protocol.SSHSession) {
 		e.sshInitialized[nodeID] = true
 		e.sshActiveKeys[nodeID] = cur
 		e.mu.Unlock()
+		// Cleanly resolve any stale active ssh_login alerts left over in SQLite from before a Hub restart
+		// whose SSH session is no longer open on this node.
+		if e.store != nil {
+			if existing, err := e.store.ListAlerts(100); err == nil {
+				prefix := "ssh_login:" + nodeID + ":"
+				for _, a := range existing {
+					if a.Status != "active" || !strings.HasPrefix(a.RuleKey, prefix) {
+						continue
+					}
+					rest := strings.TrimPrefix(a.RuleKey, prefix)
+					parts := strings.SplitN(rest, ":", 2)
+					if len(parts) == 2 {
+						k := parts[0] + "|" + parts[1]
+						if _, stillOpen := cur[k]; stillOpen {
+							continue
+						}
+					}
+					e.resolveQuiet(a.RuleKey, nodeID)
+				}
+			}
+		}
 		return
 	}
 	var newSessions []protocol.SSHSession

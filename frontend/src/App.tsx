@@ -876,6 +876,13 @@ const AppShell: React.FC<{
                               <div className="text-xs font-medium text-[var(--text-primary)] leading-snug break-words">
                                 {a.title}
                               </div>
+                              {a.detail && (
+                                <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                                  {masked
+                                    ? a.detail.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '•••.•••.•••.•••')
+                                    : a.detail}
+                                </div>
+                              )}
                               <div className="text-[10.5px] font-mono text-[var(--text-muted)] mt-0.5">
                                 {a.node_id || a.source} · {fmtRelative(a.updated_ts || a.ts)} ·{' '}
                                 <span
@@ -887,7 +894,11 @@ const AppShell: React.FC<{
                                       : 'text-sky-400'
                                   }
                                 >
-                                  {a.status}
+                                  {a.status === 'active'
+                                    ? L('active', 'aktif')
+                                    : a.status === 'acknowledged'
+                                    ? L('acknowledged', 'ditandai')
+                                    : L('resolved', 'teratasi')}
                                 </span>
                               </div>
                             </div>
@@ -895,10 +906,11 @@ const AppShell: React.FC<{
                           {a.status === 'active' && (
                             <button
                               type="button"
+                              title={L('Acknowledge alert (mark as seen)', 'Tandai peringatan sudah dibaca')}
                               onClick={async () => {
                                 try {
                                   const res = await api.ackAlert(a.id)
-                                  notify(res.message || L('Alert acknowledged.', 'Peringatan dikonfirmasi.'))
+                                  notify(res.message || L('Alert acknowledged.', 'Peringatan ditandai sudah dibaca.'))
                                   await fetchOverview()
                                 } catch (err) {
                                   notify(err instanceof Error ? err.message : 'Error')
@@ -906,7 +918,7 @@ const AppShell: React.FC<{
                               }}
                               className="px-2 py-1 rounded-lg text-[10px] font-mono bg-sky-500/12 border border-sky-400/30 text-sky-300 hover:bg-sky-500/20 shrink-0 cursor-pointer"
                             >
-                              Ack
+                              {L('Ack', 'Tandai')}
                             </button>
                           )}
                         </div>
