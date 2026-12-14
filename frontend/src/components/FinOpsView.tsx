@@ -5,7 +5,6 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  FolderTree,
   Gauge,
   HardDrive,
   KeyRound,
@@ -905,56 +904,30 @@ const TenancyPanel: React.FC<{
             )}
           </div>
 
-          {/* Auto-Discovered Compartments ([20]) & Live OCI Service Limits ([14]) */}
-          {((fo.compartments && fo.compartments.length > 0) || (fo.service_limits && fo.service_limits.length > 0)) && (
-            <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3.5">
-              {fo.compartments && fo.compartments.length > 0 && (
-                <div className="space-y-2">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
-                    <FolderTree className="h-3.5 w-3.5 text-sky-400" />
-                    {L(`Scanned Compartments (${fo.compartments.length})`, `Kompartemen Terdeteksi (${fo.compartments.length})`)}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {fo.compartments.map((c) => (
-                      <span
-                        key={c.id}
-                        className="px-2.5 py-1 rounded-lg text-[11px] font-mono aurora-elevated text-[var(--text-secondary)] inline-flex items-center gap-1.5"
-                      >
-                        <span className="text-[var(--text-primary)] font-semibold">{c.name}</span>
-                        <span className="text-[10px] text-[var(--text-muted)]">
-                          {c.instances} VM · {c.volumes} Vol
+          {/* Live OCI Tenancy Service Limits ([14]) */}
+          {fo.service_limits && fo.service_limits.length > 0 && (
+            <div className="pt-4 border-t border-[var(--border-subtle)] space-y-2.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+                <Gauge className="h-3.5 w-3.5 text-cyan-400" />
+                {L('OCI Tenancy Service Limits', 'Kuota & Limit Layanan OCI')}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {fo.service_limits.map((sl) => {
+                  const pct = sl.limit > 0 ? Math.min(100, (sl.used / sl.limit) * 100) : 0
+                  return (
+                    <div key={`${sl.service}:${sl.limit_name}`} className="aurora-elevated rounded-xl px-3 py-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-medium text-[var(--text-secondary)] truncate">{sl.name}</span>
+                        <span className="font-mono text-[var(--text-primary)] whitespace-nowrap">
+                          {sl.used % 1 === 0 ? sl.used.toFixed(0) : sl.used.toFixed(1)} /{' '}
+                          {sl.limit % 1 === 0 ? sl.limit.toFixed(0) : sl.limit.toFixed(1)} {sl.unit}
                         </span>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {fo.service_limits && fo.service_limits.length > 0 && (
-                <div className="space-y-2.5">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
-                    <Gauge className="h-3.5 w-3.5 text-cyan-400" />
-                    {L('OCI Tenancy Service Limits', 'Kuota & Limit Layanan OCI')}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {fo.service_limits.map((sl) => {
-                      const pct = sl.limit > 0 ? Math.min(100, (sl.used / sl.limit) * 100) : 0
-                      return (
-                        <div key={`${sl.service}:${sl.limit_name}`} className="aurora-elevated rounded-xl px-3 py-2.5 space-y-1.5">
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="font-medium text-[var(--text-secondary)] truncate">{sl.name}</span>
-                            <span className="font-mono text-[var(--text-primary)] whitespace-nowrap">
-                              {sl.used % 1 === 0 ? sl.used.toFixed(0) : sl.used.toFixed(1)} /{' '}
-                              {sl.limit % 1 === 0 ? sl.limit.toFixed(0) : sl.limit.toFixed(1)} {sl.unit}
-                            </span>
-                          </div>
-                          <ProgressBar value={pct} tone={pct >= 95 ? 'cyan' : 'aurora'} height={4} />
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
+                      </div>
+                      <ProgressBar value={pct} tone={pct >= 95 ? 'cyan' : 'aurora'} height={4} />
+                    </div>
+                  )
+                })}
+              </div>
             </div>
           )}
 
