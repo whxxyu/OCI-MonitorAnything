@@ -851,27 +851,8 @@ func (c *Collector) CollectSecurity(ctx context.Context) protocol.SecuritySnapsh
 		Fail2BanStatus: "not-installed",
 	}
 
-	// Active SSH/TTY sessions via `who`
-	cctx1, cancel1 := context.WithTimeout(ctx, 3*time.Second)
-	if out, err := exec.CommandContext(cctx1, "who").Output(); err == nil {
-		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) < 4 {
-				continue
-			}
-			from := ""
-			if len(fields) >= 5 {
-				from = strings.Trim(fields[4], "()")
-			}
-			snap.ActiveSSH = append(snap.ActiveSSH, protocol.SSHSession{
-				User:      fields[0],
-				TTY:       fields[1],
-				LoginTime: fields[2] + " " + fields[3],
-				From:      from,
-			})
-		}
-	}
-	cancel1()
+	// Active SSH sessions: 3-tier detection (w -h [systemd-logind/utmp] -> who -> ss sshd-session [works in Docker & Ubuntu 24.04+])
+	snap.ActiveSSH = collectActiveSSHSessions(ctx)
 
 	// Listening ports via `ss -tulnpH`
 	cctx2, cancel2 := context.WithTimeout(ctx, 3*time.Second)

@@ -1,0 +1,183 @@
+package telemetry
+
+import (
+	"context"
+	"net"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"time"
+
+	"oci-monitor-anything/internal/protocol"
+)
+
+var (
+	ssPIDRe        = regexp.MustCompile(`pid=(\d+)`)
+	sshdUserTTYRe  = regexp.MustCompile(`sshd(?:-session)?:\s+([^\s@\[\]]+)@([^\s,\]]+)`)
+	sshdPrivUserRe = regexp.MustCompile(`sshd(?:-session)?:\s+([^\s@\[\]]+)\s+\[priv\]`)
+)
+
+func parseWOutput(raw string) []protocol.SSHSession {
+	var out []protocol.SSHSession
+	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		from := fields[2]
+		if from == "-" {
+			from = "local"
+		}
+		out = append(out, protocol.SSHSession{
+			User:      fields[0],
+			TTY:       fields[1],
+			From:      from,
+			LoginTime: fields[3],
+		})
+	}
+	return out
+}
+
+func parseWhoOutput(raw string) []protocol.SSHSession {
+	var out []protocol.SSHSession
+	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		from := ""
+		if len(fields) >= 5 {
+			from = strings.Trim(fields[4], "()")
+		}
+		out = append(out, protocol.SSHSession{
+			User:      fields[0],
+			TTY:       fields[1],
+			LoginTime: fields[2] + " " + fields[3],
+			From:      from,
+		})
+	}
+	return out
+}
+
+func parseSSHDProcCmdline(cmdline string) (user, tty string) {
+	if m := sshdUserTTYRe.FindStringSubmatch(cmdline); len(m) == 3 {
+		return m[1], m[2]
+	}
+	if m := sshdPrivUserRe.FindStringSubmatch(cmdline); len(m) == 2 {
+		return m[1], "ssh"
+	}
+	return "", ""
+}
+
+func parseEstablishedSSHD(raw string, lookupProc func(pid string) (user, tty, loginTime string)) []protocol.SSHSession {
+	var out []protocol.SSHSession
+	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
+		if !strings.Contains(line, "sshd") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 5 {
+			continue
+		}
+		// `ss -tnpH state established` format: Recv-Q Send-Q Local Peer Process...
+		peer := fields[3]
+		from := peer
+		if host, _, err := net.SplitHostPort(peer); err == nil {
+			from = strings.Trim(host, "[]")
+		}
+		user, tty, loginTime := "ssh", "ssh", ""
+		for _, pm := range ssPIDRe.FindAllStringSubmatch(line, -1) {
+			if len(pm) < 2 {
+				continue
+			}
+			u, t, lt := lookupProc(pm[1])
+			if u != "" {
+				user = u
+				if t != "" {
+					tty = t
+				}
+				if lt != "" {
+					loginTime = lt
+				}
+				if tty != "ssh" {
+					break // prefer the child `user@pts/N` process over `[priv]`
+				}
+			}
+		}
+		out = append(out, protocol.SSHSession{
+			User:      user,
+			TTY:       tty,
+			From:      from,
+			LoginTime: loginTime,
+		})
+	}
+	return out
+}
+
+func lookupSSHDProc(pid string) (string, string, string) {
+	b, err := os.ReadFile("/proc/" + pid + "/cmdline")
+	if err != nil {
+		return "", "", ""
+	}
+	cmd := strings.TrimSpace(strings.ReplaceAll(string(b), "\x00", " "))
+	u, tty := parseSSHDProcCmdline(cmd)
+	lt := ""
+	if st, err := os.Stat("/proc/" + pid); err == nil {
+		lt = st.ModTime().Format("15:04")
+	}
+	return u, tty, lt
+}
+
+func collectActiveSSHSessions(ctx context.Context) []protocol.SSHSession {
+	sessions := make([]protocol.SSHSession, 0)
+	seen := make(map[string]bool)
+
+	addUnique := func(list []protocol.SSHSession) {
+		for _, s := range list {
+			key := strings.ToLower(s.User) + "|" + strings.ToLower(s.TTY) + "|" + strings.ToLower(s.From)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			sessions = append(sessions, s)
+		}
+	}
+
+	// 1. `w -h` reads systemd-logind on modern Ubuntu 24.04+/Debian 13+ (where utmp was removed) as well as legacy utmp
+	cctx1, cancel1 := context.WithTimeout(ctx, 3*time.Second)
+	if out, err := exec.CommandContext(cctx1, "w", "-h").Output(); err == nil {
+		addUnique(parseWOutput(string(out)))
+	}
+	cancel1()
+
+	// 2. Fallback to `who` when `w` returned nothing (e.g. minimal/BusyBox distros)
+	if len(sessions) == 0 {
+		cctx2, cancel2 := context.WithTimeout(ctx, 3*time.Second)
+		if out, err := exec.CommandContext(cctx2, "who").Output(); err == nil {
+			addUnique(parseWhoOutput(string(out)))
+		}
+		cancel2()
+	}
+
+	// 3. Supplement via live `ss -tnpH state established` sshd sockets (catches Docker-hosted agents, custom SSH ports, SFTP/non-TTY)
+	cctx3, cancel3 := context.WithTimeout(ctx, 3*time.Second)
+	if out, err := exec.CommandContext(cctx3, "ss", "-tnpH", "state", "established").Output(); err == nil {
+		for _, s := range parseEstablishedSSHD(string(out), lookupSSHDProc) {
+			// Skip if Tier 1/2 already reported this user+IP session (even if TTY differs slightly)
+			dup := false
+			for _, existing := range sessions {
+				if existing.From == s.From && (existing.TTY == s.TTY || existing.User == s.User && s.TTY == "ssh") {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				addUnique([]protocol.SSHSession{s})
+			}
+		}
+	}
+	cancel3()
+
+	return sessions
+}
