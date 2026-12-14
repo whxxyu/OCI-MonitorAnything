@@ -108,6 +108,20 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ action }) }
     ),
 
+  containerLogs: (nodeId: string, container: string, lines = 100, search = '') => {
+    const qs = new URLSearchParams({ container, lines: String(lines) })
+    if (search.trim()) qs.set('search', search.trim())
+    return req<{ container: string; lines: string[] }>(
+      `/api/nodes/${encodeURIComponent(nodeId)}/containers/logs?${qs.toString()}`
+    )
+  },
+
+  containerAction: (nodeId: string, container: string, action: 'restart' | 'start' | 'stop') =>
+    req<{ container: string; action: string; ok: boolean; output: string }>(
+      `/api/nodes/${encodeURIComponent(nodeId)}/containers/${encodeURIComponent(container)}/action`,
+      { method: 'POST', body: JSON.stringify({ action }) }
+    ),
+
   refreshFinOps: (nodeId: string) =>
     req<FinOpsSnapshot>(`/api/nodes/${encodeURIComponent(nodeId)}/finops/refresh`, {
       method: 'POST',

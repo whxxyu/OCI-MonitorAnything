@@ -318,6 +318,9 @@ func runSession(
 		}
 		if tick%3 == 0 {
 			push.Services = tel.CollectServices(sessCtx)
+			if containers := tel.CollectContainers(sessCtx); containers != nil {
+				push.Containers = containers
+			}
 		}
 		if tick%10 == 0 {
 			sec := tel.CollectSecurity(sessCtx)
@@ -401,6 +404,24 @@ func handleRPC(
 			return
 		}
 		out, err := tel.ControlService(ctx, req)
+		reply(out, err)
+
+	case "get_container_logs":
+		var req protocol.RPCContainerLogsRequest
+		if err := json.Unmarshal(msg.Payload, &req); err != nil {
+			reply(nil, err)
+			return
+		}
+		out, err := tel.GetContainerLogs(ctx, req)
+		reply(out, err)
+
+	case "container_action":
+		var req protocol.RPCContainerActionRequest
+		if err := json.Unmarshal(msg.Payload, &req); err != nil {
+			reply(nil, err)
+			return
+		}
+		out, err := tel.ControlContainer(ctx, req)
 		reply(out, err)
 
 	case "refresh_finops":

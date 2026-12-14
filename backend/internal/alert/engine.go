@@ -17,16 +17,20 @@ type Engine struct {
 	tg        *telegram.Client
 	tgEnabled bool
 
-	mu           sync.Mutex
-	svcDownSince map[string]time.Time
+	mu               sync.Mutex
+	svcDownSince     map[string]time.Time
+	dockerWasRunning map[string]bool
+	dockerDownSince  map[string]time.Time
 }
 
 func NewEngine(st *store.Store, tgClient *telegram.Client, tgEnabled bool) *Engine {
 	return &Engine{
-		store:        st,
-		tg:           tgClient,
-		tgEnabled:    tgEnabled && tgClient != nil && tgClient.Configured(),
-		svcDownSince: make(map[string]time.Time),
+		store:            st,
+		tg:               tgClient,
+		tgEnabled:        tgEnabled && tgClient != nil && tgClient.Configured(),
+		svcDownSince:     make(map[string]time.Time),
+		dockerWasRunning: make(map[string]bool),
+		dockerDownSince:  make(map[string]time.Time),
 	}
 }
 
@@ -183,6 +187,57 @@ func (e *Engine) EvaluateTelemetry(nodeID string, m protocol.MetricSample, servi
 				e.resolve(k, fmt.Sprintf(telegram.L("Service %s on %s", "Layanan %s pada %s"), unit, nodeID), nodeID)
 			}
 		}
+	}
+}
+
+// EvaluateContainers raises Telegram/Web alerts when a running Docker container crashes, enters restart loop, or becomes unhealthy.
+func (e *Engine) EvaluateContainers(nodeID string, containers []protocol.ContainerInfo) {
+	if len(containers) == 0 {
+		return
+	}
+	now := time.Now()
+	for _, ct := range containers {
+		key := fmt.Sprintf("docker_down:%s:%s", nodeID, ct.Name)
+		healthyRunning := ct.State == "running" && ct.Health != "unhealthy"
+		if healthyRunning {
+			e.mu.Lock()
+			e.dockerWasRunning[key] = true
+			delete(e.dockerDownSince, key)
+			e.mu.Unlock()
+			e.resolve(key, fmt.Sprintf(telegram.L("Container %s on %s", "Container %s pada %s"), ct.Name, nodeID), nodeID)
+			continue
+		}
+
+		e.mu.Lock()
+		wasRunning := e.dockerWasRunning[key]
+		e.mu.Unlock()
+
+		problem := ct.State == "restarting" || ct.State == "dead" || ct.Health == "unhealthy" || (ct.State == "exited" && wasRunning)
+		if !problem {
+			continue
+		}
+
+		e.mu.Lock()
+		firstSeen, seen := e.dockerDownSince[key]
+		if !seen {
+			e.dockerDownSince[key] = now
+			e.mu.Unlock()
+			continue
+		}
+		elapsed := now.Sub(firstSeen)
+		e.mu.Unlock()
+
+		if elapsed < 15*time.Second {
+			continue
+		}
+
+		sev := "critical"
+		if ct.Health == "unhealthy" {
+			sev = "warning"
+		}
+		e.trigger(key, sev, nodeID, "docker",
+			fmt.Sprintf(telegram.L("Container issue: %s on %s", "Masalah container: %s pada %s"), ct.Name, nodeID),
+			fmt.Sprintf(telegram.L("Container %s (%s) state=%s (%s)", "Container %s (%s) status=%s (%s)"), ct.Name, ct.Image, ct.State, ct.Status))
 	}
 }
 

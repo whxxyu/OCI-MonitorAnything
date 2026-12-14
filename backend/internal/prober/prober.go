@@ -5,13 +5,87 @@ import (
 	"crypto/tls"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
 	"oci-monitor-anything/internal/protocol"
 	"oci-monitor-anything/internal/store"
 )
+
+var cgnatCIDR = func() *net.IPNet {
+	_, n, _ := net.ParseCIDR("100.64.0.0/10")
+	return n
+}()
+
+func allowPrivateProbes() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("PROBER_ALLOW_PRIVATE")))
+	return v == "1" || v == "true" || v == "yes"
+}
+
+// isBlockedIP prevents SSRF to loopback, RFC1918 private networks, link-local / OCI IMDSv2 (169.254.169.254), and CGNAT.
+func isBlockedIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		ip = ip4
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	if cgnatCIDR != nil && cgnatCIDR.Contains(ip) {
+		return true
+	}
+	return false
+}
+
+// ValidateTargetURL checks that a probe URL uses http(s) and does not target private/loopback/cloud-metadata addresses.
+func ValidateTargetURL(rawURL string) error {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return fmt.Errorf("invalid URL")
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("only http:// and https:// URLs are allowed")
+	}
+	if u.User != nil {
+		return fmt.Errorf("URLs with embedded credentials are not allowed")
+	}
+	host := strings.TrimSpace(u.Hostname())
+	if host == "" {
+		return fmt.Errorf("URL host is required")
+	}
+	if allowPrivateProbes() {
+		return nil
+	}
+	low := strings.ToLower(host)
+	if low == "localhost" || strings.HasSuffix(low, ".localhost") || strings.HasSuffix(low, ".internal") || low == "metadata.google.internal" {
+		return fmt.Errorf("private/local host %q is blocked by SSRF guard", host)
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if isBlockedIP(ip) {
+			return fmt.Errorf("private/metadata IP %s is blocked by SSRF guard", ip.String())
+		}
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil // allow creation if DNS is temporarily slow; DialContext will re-verify before connecting
+	}
+	for _, a := range addrs {
+		if isBlockedIP(a.IP) {
+			return fmt.Errorf("host %q resolves to blocked private/metadata IP %s", host, a.IP.String())
+		}
+	}
+	return nil
+}
 
 type Prober struct {
 	store  *store.Store
@@ -21,9 +95,42 @@ type Prober struct {
 }
 
 func New(st *store.Store, onDone func([]protocol.ProbeView)) *Prober {
+	dialer := &net.Dialer{
+		Timeout:   8 * time.Second,
+		KeepAlive: 0,
+	}
 	tr := &http.Transport{
 		TLSClientConfig: &tls.Config{
 			MinVersion: tls.VersionTLS12,
+		},
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			if allowPrivateProbes() {
+				return dialer.DialContext(ctx, network, addr)
+			}
+			if ip := net.ParseIP(host); ip != nil {
+				if isBlockedIP(ip) {
+					return nil, fmt.Errorf("blocked private/metadata IP %s (SSRF guard)", ip.String())
+				}
+				return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+			}
+			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+			if err != nil || len(ips) == 0 {
+				return nil, fmt.Errorf("dns lookup failed for %s: %w", host, err)
+			}
+			var safeIP net.IP
+			for _, a := range ips {
+				if isBlockedIP(a.IP) {
+					return nil, fmt.Errorf("blocked resolved private/metadata IP %s for %s (SSRF guard)", a.IP.String(), host)
+				}
+				if safeIP == nil {
+					safeIP = a.IP
+				}
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(safeIP.String(), port))
 		},
 		DisableKeepAlives:     true,
 		TLSHandshakeTimeout:   8 * time.Second,
@@ -37,6 +144,9 @@ func New(st *store.Store, onDone func([]protocol.ProbeView)) *Prober {
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				if len(via) >= 3 {
 					return http.ErrUseLastResponse
+				}
+				if err := ValidateTargetURL(req.URL.String()); err != nil {
+					return err
 				}
 				return nil
 			},

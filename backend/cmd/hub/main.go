@@ -53,14 +53,15 @@ func hubCommit() string {
 }
 
 type NodeLiveCache struct {
-	Metric    *protocol.MetricSample     `json:"metric,omitempty"`
-	SparkCPU  []float64                  `json:"spark_cpu"`
-	SparkRAM  []float64                  `json:"spark_ram"`
-	SparkNet  []float64                  `json:"spark_net_mbps"`
-	Processes []protocol.ProcessInfo     `json:"processes"`
-	Services  []protocol.ServiceInfo     `json:"services"`
-	Security  *protocol.SecuritySnapshot `json:"security,omitempty"`
-	Connected bool                       `json:"connected"`
+	Metric     *protocol.MetricSample     `json:"metric,omitempty"`
+	SparkCPU   []float64                  `json:"spark_cpu"`
+	SparkRAM   []float64                  `json:"spark_ram"`
+	SparkNet   []float64                  `json:"spark_net_mbps"`
+	Processes  []protocol.ProcessInfo     `json:"processes"`
+	Services   []protocol.ServiceInfo     `json:"services"`
+	Containers []protocol.ContainerInfo   `json:"containers"`
+	Security   *protocol.SecuritySnapshot `json:"security,omitempty"`
+	Connected  bool                       `json:"connected"`
 }
 
 type AgentConn struct {
@@ -372,6 +373,7 @@ func (h *Hub) startDemoTicker(ctx context.Context, metas []protocol.NodeMeta) {
 			c.SparkNet = appendRing(c.SparkNet, float64(int(netMbps*100))/100.0, 40)
 			c.Processes = procs
 			c.Services = svcs
+			c.Containers = demo.BuildDemoContainers(i, tick)
 			secCopy := sec
 			c.Security = &secCopy
 			_ = h.store.TouchNode(meta.ID, time.Now().Unix())
@@ -1112,14 +1114,21 @@ func (h *Hub) handleAgentWS(w http.ResponseWriter, r *http.Request) {
 			if push.Services != nil {
 				c.Services = push.Services
 			}
+			if push.Containers != nil {
+				c.Containers = push.Containers
+			}
 			if push.Security != nil {
 				secCopy := *push.Security
 				c.Security = &secCopy
 			}
 			svcsCopy := c.Services
+			containersCopy := c.Containers
 			h.liveMu.Unlock()
 
 			h.alerts.EvaluateTelemetry(nodeID, push.Metric, svcsCopy)
+			if len(containersCopy) > 0 {
+				h.alerts.EvaluateContainers(nodeID, containersCopy)
+			}
 
 		case "finops":
 			var snap protocol.FinOpsSnapshot
@@ -1150,11 +1159,12 @@ func (h *Hub) ensureCacheLocked(nodeID string) *NodeLiveCache {
 	c, ok := h.live[nodeID]
 	if !ok {
 		c = &NodeLiveCache{
-			SparkCPU:  []float64{},
-			SparkRAM:  []float64{},
-			SparkNet:  []float64{},
-			Processes: []protocol.ProcessInfo{},
-			Services:  []protocol.ServiceInfo{},
+			SparkCPU:   []float64{},
+			SparkRAM:   []float64{},
+			SparkNet:   []float64{},
+			Processes:  []protocol.ProcessInfo{},
+			Services:   []protocol.ServiceInfo{},
+			Containers: []protocol.ContainerInfo{},
 		}
 		h.live[nodeID] = c
 	}
@@ -1576,10 +1586,80 @@ func (h *Hub) handleNodeSubroutes(w http.ResponseWriter, r *http.Request, user s
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 			return
 		}
-		_ = h.store.InsertAudit(user, ip, "service."+body.Action, nodeID+"/"+unit, "ok", "executed via agent")
+		h.recordAudit(user, ip, "service."+body.Action, nodeID+"/"+unit, "ok", "executed via agent")
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(res.Payload)
+
+	case "containers":
+		// GET /api/nodes/{id}/containers/logs?container=...&lines=100&search=...
+		if len(parts) == 3 && parts[2] == "logs" && r.Method == http.MethodGet {
+			cname := strings.TrimSpace(r.URL.Query().Get("container"))
+			if cname == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "container query param required"})
+				return
+			}
+			if h.cfg.DemoMode {
+				nowStr := time.Now().UTC().Format(time.RFC3339)
+				writeJSON(w, http.StatusOK, protocol.RPCContainerLogsResponse{
+					Container: cname,
+					Lines: []string{
+						nowStr + " [demo] " + cname + " ready — listening for connections",
+						nowStr + " [demo] " + cname + " healthcheck passed (200 OK, 3ms)",
+						nowStr + " [demo] " + cname + " memory pressure normal (cgroup v2)",
+					},
+				})
+				return
+			}
+			lines, _ := strconv.Atoi(r.URL.Query().Get("lines"))
+			search := r.URL.Query().Get("search")
+			res, err := h.callAgentRPC(r.Context(), nodeID, "get_container_logs", protocol.RPCContainerLogsRequest{
+				Container: cname, Lines: lines, Search: search,
+			}, 12*time.Second)
+			if err != nil {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(res.Payload)
+			return
+		}
+		// POST /api/nodes/{id}/containers/{name}/action
+		if r.Method == http.MethodPost && len(parts) >= 4 && parts[3] == "action" {
+			cname := parts[2]
+			var body struct {
+				Action string `json:"action"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&body); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid payload"})
+				return
+			}
+			ip := auth.ClientIP(r)
+			if h.cfg.DemoMode {
+				writeJSON(w, http.StatusOK, protocol.RPCContainerActionResponse{
+					Container: cname,
+					Action:    body.Action,
+					OK:        true,
+					Output:    fmt.Sprintf("Demo: simulated docker %s %s (healthy/running)", body.Action, cname),
+				})
+				return
+			}
+			res, err := h.callAgentRPC(r.Context(), nodeID, "container_action", protocol.RPCContainerActionRequest{
+				Container: cname, Action: body.Action,
+			}, 25*time.Second)
+			if err != nil {
+				h.recordAudit(user, ip, "docker."+body.Action, nodeID+"/"+cname, "failed", err.Error())
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+				return
+			}
+			h.recordAudit(user, ip, "docker."+body.Action, nodeID+"/"+cname, "ok", "executed via docker socket")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(res.Payload)
+			return
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid containers route"})
 
 	case "finops":
 		if r.Method != http.MethodPost || len(parts) < 3 {
@@ -2062,6 +2142,10 @@ func (h *Hub) handleProbes(w http.ResponseWriter, r *http.Request, user string) 
 		req.URL = strings.TrimSpace(req.URL)
 		if req.Name == "" || (!strings.HasPrefix(req.URL, "https://") && !strings.HasPrefix(req.URL, "http://")) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": telegram.L("Valid name and http(s) URL required", "Nama dan URL http(s) yang valid wajib diisi")})
+			return
+		}
+		if err := prober.ValidateTargetURL(req.URL); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		if req.Category == "" {

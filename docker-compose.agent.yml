@@ -30,3 +30,5 @@ services:
     volumes:
       - /etc/os-release:/host/etc/os-release:ro
       - /etc/hostname:/host/etc/hostname:ro
+      # Optional: enable Docker container monitoring & logs (remove ':ro' to allow container restart from Web UI)
+      - /var/run/docker.sock:/var/run/docker.sock:ro

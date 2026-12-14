@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import {
   Activity,
   ChevronRight,
@@ -31,18 +31,19 @@ import { I18nProvider, shortCity, useI18n } from './lib/i18n'
 import { PrivacyProvider, usePrivacy } from './lib/privacy'
 import { getNavGroups, getNavMeta } from './lib/nav'
 import { LoginView } from './components/LoginView'
-import { CommandPalette } from './components/CommandPalette'
-import { AddNodeModal } from './components/AddNodeModal'
 import { BrandMark } from './components/BrandMark'
 import { PulseView } from './components/PulseView'
-import { AppsEdgeView } from './components/AppsEdgeView'
-import { NetworkMeshView } from './components/NetworkMeshView'
-import { ComputeView } from './components/ComputeView'
-import { ServicesView } from './components/ServicesView'
-import { StorageView } from './components/StorageView'
-import { FinOpsView } from './components/FinOpsView'
-import { RunbooksView } from './components/RunbooksView'
-import { SecurityAuditView } from './components/SecurityAuditView'
+
+const CommandPalette = lazy(() => import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })))
+const AddNodeModal = lazy(() => import('./components/AddNodeModal').then((m) => ({ default: m.AddNodeModal })))
+const AppsEdgeView = lazy(() => import('./components/AppsEdgeView').then((m) => ({ default: m.AppsEdgeView })))
+const NetworkMeshView = lazy(() => import('./components/NetworkMeshView').then((m) => ({ default: m.NetworkMeshView })))
+const ComputeView = lazy(() => import('./components/ComputeView').then((m) => ({ default: m.ComputeView })))
+const ServicesView = lazy(() => import('./components/ServicesView').then((m) => ({ default: m.ServicesView })))
+const StorageView = lazy(() => import('./components/StorageView').then((m) => ({ default: m.StorageView })))
+const FinOpsView = lazy(() => import('./components/FinOpsView').then((m) => ({ default: m.FinOpsView })))
+const RunbooksView = lazy(() => import('./components/RunbooksView').then((m) => ({ default: m.RunbooksView })))
+const SecurityAuditView = lazy(() => import('./components/SecurityAuditView').then((m) => ({ default: m.SecurityAuditView })))
 
 function navIcon(id: NavTab, size = 'h-4 w-4'): React.ReactNode {
   switch (id) {
@@ -773,76 +774,86 @@ const AppShell: React.FC<{
               onNotify={notify}
               digestBusy={digestBusy}
             />
-          ) : tab === 'endpoints' ? (
-            <AppsEdgeView
-              nodes={overview.nodes}
-              probes={overview.probes}
-              onOpenLogs={(nodeId, unit) => openNodeModule('services', nodeId, unit)}
-              onUpdated={fetchOverview}
-            />
-          ) : tab === 'network' ? (
-            <NetworkMeshView
-              nodes={overview.nodes}
-              interconnect={overview.interconnect}
-              selectedNodeId={selectedNodeId}
-              onSelectNode={setSelectedNodeId}
-              onOpenCompute={(id) => openNodeModule('compute', id)}
-            />
-          ) : tab === 'compute' ? (
-            <ComputeView
-              nodes={overview.nodes}
-              activeTab={computeTab}
-              onChangeTab={(next) => {
-                setComputeTab(next)
-                if (next !== 'compare') setSelectedNodeId(next)
-              }}
-              onOpenUnitLogs={(nodeId, unit) => openNodeModule('services', nodeId, unit)}
-            />
-          ) : tab === 'services' ? (
-            <ServicesView
-              nodes={overview.nodes}
-              selectedNodeId={selectedNodeId}
-              onSelectNode={setSelectedNodeId}
-              initialUnit={selectedLogUnit}
-            />
-          ) : tab === 'storage' ? (
-            <StorageView
-              nodes={overview.nodes}
-              activeTab={storageTab}
-              onChangeTab={(next) => {
-                setStorageTab(next)
-                if (next !== 'compare') setSelectedNodeId(next)
-              }}
-            />
-          ) : tab === 'finops' ? (
-            <FinOpsView
-              nodes={overview.nodes}
-              appConfig={appConfig}
-              onRefreshed={async () => {
-                await fetchOverview()
-                await onRefreshConfig()
-              }}
-              onSyncAll={() => handleRunGlobalAction('sync_all')}
-            />
-          ) : tab === 'runbooks' ? (
-            <RunbooksView
-              nodes={overview.nodes}
-              botUsername={appConfig?.bot_username || ''}
-              telegramConfigured={tgConfigured}
-              telegramEnabled={tgEnabled}
-              onUpdated={fetchOverview}
-              onNotify={notify}
-              onOpenUnitLogs={(nodeId, unit) => openNodeModule('services', nodeId, unit)}
-            />
           ) : (
-            <SecurityAuditView
-              nodes={overview.nodes}
-              alerts={overview.alerts}
-              selectedNodeId={selectedNodeId}
-              onSelectNode={setSelectedNodeId}
-              onUpdated={fetchOverview}
-              onOpenNetwork={() => navigate('network')}
-            />
+            <Suspense
+              fallback={
+                <div className="py-16 text-center font-mono text-xs text-[var(--text-muted)]">
+                  {L('Loading module...', 'Memuat modul...')}
+                </div>
+              }
+            >
+              {tab === 'endpoints' ? (
+                <AppsEdgeView
+                  nodes={overview.nodes}
+                  probes={overview.probes}
+                  onOpenLogs={(nodeId, unit) => openNodeModule('services', nodeId, unit)}
+                  onUpdated={fetchOverview}
+                />
+              ) : tab === 'network' ? (
+                <NetworkMeshView
+                  nodes={overview.nodes}
+                  interconnect={overview.interconnect}
+                  selectedNodeId={selectedNodeId}
+                  onSelectNode={setSelectedNodeId}
+                  onOpenCompute={(id) => openNodeModule('compute', id)}
+                />
+              ) : tab === 'compute' ? (
+                <ComputeView
+                  nodes={overview.nodes}
+                  activeTab={computeTab}
+                  onChangeTab={(next) => {
+                    setComputeTab(next)
+                    if (next !== 'compare') setSelectedNodeId(next)
+                  }}
+                  onOpenUnitLogs={(nodeId, unit) => openNodeModule('services', nodeId, unit)}
+                />
+              ) : tab === 'services' ? (
+                <ServicesView
+                  nodes={overview.nodes}
+                  selectedNodeId={selectedNodeId}
+                  onSelectNode={setSelectedNodeId}
+                  initialUnit={selectedLogUnit}
+                />
+              ) : tab === 'storage' ? (
+                <StorageView
+                  nodes={overview.nodes}
+                  activeTab={storageTab}
+                  onChangeTab={(next) => {
+                    setStorageTab(next)
+                    if (next !== 'compare') setSelectedNodeId(next)
+                  }}
+                />
+              ) : tab === 'finops' ? (
+                <FinOpsView
+                  nodes={overview.nodes}
+                  appConfig={appConfig}
+                  onRefreshed={async () => {
+                    await fetchOverview()
+                    await onRefreshConfig()
+                  }}
+                  onSyncAll={() => handleRunGlobalAction('sync_all')}
+                />
+              ) : tab === 'runbooks' ? (
+                <RunbooksView
+                  nodes={overview.nodes}
+                  botUsername={appConfig?.bot_username || ''}
+                  telegramConfigured={tgConfigured}
+                  telegramEnabled={tgEnabled}
+                  onUpdated={fetchOverview}
+                  onNotify={notify}
+                  onOpenUnitLogs={(nodeId, unit) => openNodeModule('services', nodeId, unit)}
+                />
+              ) : (
+                <SecurityAuditView
+                  nodes={overview.nodes}
+                  alerts={overview.alerts}
+                  selectedNodeId={selectedNodeId}
+                  onSelectNode={setSelectedNodeId}
+                  onUpdated={fetchOverview}
+                  onOpenNetwork={() => navigate('network')}
+                />
+              )}
+            </Suspense>
           )}
         </main>
 
@@ -931,17 +942,25 @@ const AppShell: React.FC<{
         </div>
       </nav>
 
-      <CommandPalette
-        open={cmdOpen}
-        nodes={overview?.nodes ?? []}
-        botUsername={appConfig?.bot_username || ''}
-        onClose={() => setCmdOpen(false)}
-        onNavigate={navigate}
-        onOpenNode={(target, id) => openNodeModule(target, id)}
-        onRunAction={handleRunGlobalAction}
-      />
+      {cmdOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={cmdOpen}
+            nodes={overview?.nodes ?? []}
+            botUsername={appConfig?.bot_username || ''}
+            onClose={() => setCmdOpen(false)}
+            onNavigate={navigate}
+            onOpenNode={(target, id) => openNodeModule(target, id)}
+            onRunAction={handleRunGlobalAction}
+          />
+        </Suspense>
+      )}
 
-      <AddNodeModal open={addNodeOpen} onClose={() => setAddNodeOpen(false)} />
+      {addNodeOpen && (
+        <Suspense fallback={null}>
+          <AddNodeModal open={addNodeOpen} onClose={() => setAddNodeOpen(false)} />
+        </Suspense>
+      )}
     </div>
   )
 }

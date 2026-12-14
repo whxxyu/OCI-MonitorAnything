@@ -73,6 +73,20 @@ type ServiceInfo struct {
 	CanControl  bool   `json:"can_control"`
 }
 
+type ContainerInfo struct {
+	ID         string  `json:"id"`
+	Name       string  `json:"name"`
+	Image      string  `json:"image"`
+	State      string  `json:"state"`            // running | restarting | paused | exited | dead | created
+	Status     string  `json:"status"`           // e.g. "Up 3 days (healthy)"
+	Health     string  `json:"health,omitempty"` // healthy | unhealthy | starting
+	CPUPct     float64 `json:"cpu_pct"`
+	MemBytes   uint64  `json:"mem_bytes"`
+	MemLimit   uint64  `json:"mem_limit"`
+	CreatedTS  int64   `json:"created_ts"`
+	CanControl bool    `json:"can_control"`
+}
+
 type SSHSession struct {
 	User      string `json:"user"`
 	TTY       string `json:"tty"`
@@ -98,11 +112,12 @@ type SecuritySnapshot struct {
 }
 
 type TelemetryPush struct {
-	Meta      *NodeMeta         `json:"meta,omitempty"`
-	Metric    MetricSample      `json:"metric"`
-	Processes []ProcessInfo     `json:"processes,omitempty"`
-	Services  []ServiceInfo     `json:"services,omitempty"`
-	Security  *SecuritySnapshot `json:"security,omitempty"`
+	Meta       *NodeMeta         `json:"meta,omitempty"`
+	Metric     MetricSample      `json:"metric"`
+	Processes  []ProcessInfo     `json:"processes,omitempty"`
+	Services   []ServiceInfo     `json:"services,omitempty"`
+	Containers []ContainerInfo   `json:"containers,omitempty"`
+	Security   *SecuritySnapshot `json:"security,omitempty"`
 }
 
 type DailyCost struct {
@@ -220,6 +235,29 @@ type RPCServiceActionResponse struct {
 	OK      bool         `json:"ok"`
 	Output  string       `json:"output"`
 	Service *ServiceInfo `json:"service,omitempty"`
+}
+
+type RPCContainerLogsRequest struct {
+	Container string `json:"container"`
+	Lines     int    `json:"lines"`
+	Search    string `json:"search,omitempty"`
+}
+
+type RPCContainerLogsResponse struct {
+	Container string   `json:"container"`
+	Lines     []string `json:"lines"`
+}
+
+type RPCContainerActionRequest struct {
+	Container string `json:"container"`
+	Action    string `json:"action"` // restart | start | stop
+}
+
+type RPCContainerActionResponse struct {
+	Container string `json:"container"`
+	Action    string `json:"action"`
+	OK        bool   `json:"ok"`
+	Output    string `json:"output"`
 }
 
 type ProbeConfig struct {

@@ -345,6 +345,66 @@ func BuildLiveSample(meta protocol.NodeMeta, idx int, tick int) (protocol.Metric
 	return m, procs, svcs, sec
 }
 
+// BuildDemoContainers returns realistic simulated Docker containers for `--demo`.
+func BuildDemoContainers(idx int, tick int) []protocol.ContainerInfo {
+	wave := math.Abs(math.Sin(float64(tick)/5.0 + float64(idx)))
+	now := time.Now().Unix()
+	limit := uint64(24) * 1024 * 1024 * 1024
+	return []protocol.ContainerInfo{
+		{
+			ID:         fmt.Sprintf("d10a%02d8f4b2c", idx+1),
+			Name:       "postgres-primary",
+			Image:      "postgres:16-alpine",
+			State:      "running",
+			Status:     "Up 18 days (healthy)",
+			Health:     "healthy",
+			CPUPct:     math.Round((4.2+wave*2.6)*10) / 10,
+			MemBytes:   uint64(1420+idx*180) * 1024 * 1024,
+			MemLimit:   limit,
+			CreatedTS:  now - 18*86400,
+			CanControl: true,
+		},
+		{
+			ID:         fmt.Sprintf("e20b%02d7c9a1e", idx+1),
+			Name:       "n8n-workflows",
+			Image:      "n8nio/n8n:latest",
+			State:      "running",
+			Status:     "Up 11 days (healthy)",
+			Health:     "healthy",
+			CPUPct:     math.Round((2.4+wave*1.9)*10) / 10,
+			MemBytes:   uint64(640+idx*75) * 1024 * 1024,
+			MemLimit:   limit,
+			CreatedTS:  now - 11*86400,
+			CanControl: true,
+		},
+		{
+			ID:         fmt.Sprintf("f30c%02d6d1e8a", idx+1),
+			Name:       "redis-cache",
+			Image:      "redis:7-alpine",
+			State:      "running",
+			Status:     "Up 18 days (healthy)",
+			Health:     "healthy",
+			CPUPct:     math.Round((0.9+wave*0.7)*10) / 10,
+			MemBytes:   uint64(210+idx*30) * 1024 * 1024,
+			MemLimit:   limit,
+			CreatedTS:  now - 18*86400,
+			CanControl: true,
+		},
+		{
+			ID:         fmt.Sprintf("a40d%02d5e2f9b", idx+1),
+			Name:       "caddy-edge",
+			Image:      "caddy:2-alpine",
+			State:      "running",
+			Status:     "Up 18 days",
+			CPUPct:     math.Round((0.6+wave*0.5)*10) / 10,
+			MemBytes:   uint64(86+idx*12) * 1024 * 1024,
+			MemLimit:   limit,
+			CreatedTS:  now - 18*86400,
+			CanControl: true,
+		},
+	}
+}
+
 // DiskBreakdown returns realistic anonymized directory usage for `--demo`.
 func DiskBreakdown() []protocol.DiskDirEntry {
 	return []protocol.DiskDirEntry{

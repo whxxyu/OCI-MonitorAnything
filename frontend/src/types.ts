@@ -49,6 +49,20 @@ export interface ServiceInfo {
   can_control: boolean;
 }
 
+export interface ContainerInfo {
+  id: string;
+  name: string;
+  image: string;
+  state: string;
+  status: string;
+  health?: string;
+  cpu_pct: number;
+  mem_bytes: number;
+  mem_limit: number;
+  created_ts: number;
+  can_control: boolean;
+}
+
 export interface SSHSession {
   user: string;
   tty: string;
@@ -80,6 +94,7 @@ export interface NodeLiveCache {
   spark_net_mbps: number[];
   processes: ProcessInfo[];
   services: ServiceInfo[];
+  containers?: ContainerInfo[];
   security?: SecuritySnapshot;
   connected: boolean;
 }

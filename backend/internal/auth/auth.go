@@ -2,6 +2,7 @@ package auth
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"net"
@@ -14,6 +15,18 @@ import (
 )
 
 const CookieName = "oci_noc_session"
+
+func hashSessionToken(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func isTrustedProxy(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback() || ip.IsPrivate()
+}
 
 type Manager struct {
 	username        string
@@ -49,21 +62,37 @@ func (m *Manager) SetRedactSessionIP(redact bool) {
 }
 
 func ClientIP(r *http.Request) string {
-	if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
-		return cf
+	remoteHost := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		remoteHost = host
 	}
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		parts := strings.Split(xff, ",")
-		return strings.TrimSpace(parts[0])
+	remoteIP := net.ParseIP(strings.TrimSpace(remoteHost))
+
+	// Only trust reverse-proxy headers when the direct TCP peer is loopback or private bridge (e.g. Nginx/Caddy/Docker)
+	if isTrustedProxy(remoteIP) {
+		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+			if ip := net.ParseIP(cf); ip != nil {
+				return ip.String()
+			}
+		}
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			parts := strings.Split(xff, ",")
+			for _, p := range parts {
+				if ip := net.ParseIP(strings.TrimSpace(p)); ip != nil {
+					return ip.String()
+				}
+			}
+		}
+		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+			if ip := net.ParseIP(xri); ip != nil {
+				return ip.String()
+			}
+		}
 	}
-	if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
-		return xri
+	if remoteIP != nil {
+		return remoteIP.String()
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil {
-		return host
-	}
-	return r.RemoteAddr
+	return remoteHost
 }
 
 func (m *Manager) CheckRateLimit(ip string) bool {
@@ -125,7 +154,7 @@ func (m *Manager) IssueSession(w http.ResponseWriter, r *http.Request, user stri
 		ip = "demo"
 		ua = "demo"
 	}
-	if err := m.store.CreateSession(token, user, ip, ua, exp.Unix()); err != nil {
+	if err := m.store.CreateSession(hashSessionToken(token), user, ip, ua, exp.Unix()); err != nil {
 		return "", err
 	}
 	http.SetCookie(w, &http.Cookie{
@@ -143,6 +172,7 @@ func (m *Manager) IssueSession(w http.ResponseWriter, r *http.Request, user stri
 
 func (m *Manager) ClearSession(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(CookieName); err == nil && c.Value != "" {
+		_ = m.store.DeleteSession(hashSessionToken(c.Value))
 		_ = m.store.DeleteSession(c.Value)
 	}
 	http.SetCookie(w, &http.Cookie{
@@ -161,5 +191,9 @@ func (m *Manager) CurrentUser(r *http.Request) (string, bool) {
 	if err != nil || c.Value == "" {
 		return "", false
 	}
+	if user, ok := m.store.ValidateSession(hashSessionToken(c.Value)); ok {
+		return user, true
+	}
+	// Seamless fallback for pre-existing sessions issued before SHA-256 hashing upgrade
 	return m.store.ValidateSession(c.Value)
 }

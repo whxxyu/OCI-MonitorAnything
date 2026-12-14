@@ -49,10 +49,13 @@ type Collector struct {
 	prevDiskTS  time.Time
 	prevDiskRd  uint64
 	prevDiskWr  uint64
-	prevProcTS  time.Time
-	prevProcCPU map[int]uint64
-	clkTck      float64
-	uidCache    map[string]string
+	prevProcTS    time.Time
+	prevProcCPU   map[int]uint64
+	clkTck        float64
+	uidCache      map[string]string
+	dockerSock    string
+	dockerClient  *http.Client
+	prevDockerCPU map[string]dockerCPUSample
 }
 
 var defaultUnitList = []managedUnit{
