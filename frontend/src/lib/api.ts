@@ -123,18 +123,18 @@ export const api = {
     ),
 
   deleteNode: (nodeId: string) =>
-    req<{ ok: boolean; node_id: string }>(`/api/nodes/${encodeURIComponent(nodeId)}`, {
+    req<{ ok: boolean; node_id: string; simulated?: boolean; message?: string }>(`/api/nodes/${encodeURIComponent(nodeId)}`, {
       method: 'DELETE',
     }),
 
   setNodeAccountTier: (nodeId: string, tier: 'auto' | 'free' | 'payg') =>
-    req<{ ok: boolean; node_id: string; tier: string }>(
+    req<{ ok: boolean; node_id: string; tier: string; simulated?: boolean; message?: string }>(
       `/api/nodes/${encodeURIComponent(nodeId)}/finops/account-tier`,
       { method: 'POST', body: JSON.stringify({ tier }) }
     ),
 
   updateSettings: (payload: { daily_digest_hour?: number; daily_digest_enabled?: boolean }) =>
-    req<{ ok: boolean; daily_digest_hour: number; daily_digest_enabled: boolean }>('/api/settings', {
+    req<{ ok: boolean; daily_digest_hour: number; daily_digest_enabled: boolean; simulated?: boolean; message?: string }>('/api/settings', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -147,19 +147,21 @@ export const api = {
   runProbes: () => req<{ probes: ProbeView[] }>('/api/probes/run', { method: 'POST' }),
 
   createProbe: (payload: { name: string; url: string; node_hint: string; category: string }) =>
-    req<{ id: number }>('/api/probes', { method: 'POST', body: JSON.stringify(payload) }),
+    req<{ id: number; simulated?: boolean; message?: string }>('/api/probes', { method: 'POST', body: JSON.stringify(payload) }),
 
-  deleteProbe: (id: number) => req<{ ok: boolean }>(`/api/probes/${id}`, { method: 'DELETE' }),
+  deleteProbe: (id: number) =>
+    req<{ ok: boolean; simulated?: boolean; message?: string }>(`/api/probes/${id}`, { method: 'DELETE' }),
 
   alerts: () =>
     req<{ alerts: AlertRecord[]; telegram_configured: boolean; telegram_enabled: boolean }>(
       '/api/alerts'
     ),
 
-  ackAlert: (id: number) => req<{ ok: boolean }>(`/api/alerts/${id}/ack`, { method: 'POST' }),
+  ackAlert: (id: number) =>
+    req<{ ok: boolean; simulated?: boolean; message?: string }>(`/api/alerts/${id}/ack`, { method: 'POST' }),
 
   clearResolvedAlerts: () =>
-    req<{ ok: boolean; cleared: number }>('/api/alerts/clear-resolved', { method: 'POST' }),
+    req<{ ok: boolean; cleared: number; simulated?: boolean; message?: string }>('/api/alerts/clear-resolved', { method: 'POST' }),
 
   testTelegram: () => req<{ ok: boolean; message?: string }>('/api/alerts/test-telegram', { method: 'POST' }),
 

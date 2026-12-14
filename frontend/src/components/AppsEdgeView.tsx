@@ -127,7 +127,7 @@ export const AppsEdgeView: React.FC<AppsEdgeViewProps> = ({
     e.preventDefault()
     setFormErr('')
     try {
-      await api.createProbe({
+      const res = await api.createProbe({
         name,
         url,
         node_hint: nodeHint || nodes[0]?.id || 'external',
@@ -136,6 +136,7 @@ export const AppsEdgeView: React.FC<AppsEdgeViewProps> = ({
       setName('')
       setUrl('https://')
       setShowAdd(false)
+      if (res.message) setToast(res.message)
       onUpdated()
     } catch (err) {
       setFormErr(err instanceof Error ? err.message : L('Failed to add endpoint', 'Gagal menambah endpoint'))
@@ -534,9 +535,15 @@ export const AppsEdgeView: React.FC<AppsEdgeViewProps> = ({
               </button>
               <button
                 onClick={async () => {
-                  await api.deleteProbe(confirmDelete.id)
-                  setConfirmDelete(null)
-                  onUpdated()
+                  try {
+                    const res = await api.deleteProbe(confirmDelete.id)
+                    if (res.message) setToast(res.message)
+                    setConfirmDelete(null)
+                    onUpdated()
+                  } catch (err) {
+                    setToast(err instanceof Error ? err.message : L('Delete failed', 'Gagal menghapus'))
+                    setConfirmDelete(null)
+                  }
                 }}
                 className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-500 hover:bg-rose-400 text-white cursor-pointer"
               >

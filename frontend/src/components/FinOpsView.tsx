@@ -114,19 +114,21 @@ export const FinOpsView: React.FC<FinOpsViewProps> = ({
     e.preventDefault()
     setSchedSaving(true)
     try {
-      await api.updateSettings({
+      const res = await api.updateSettings({
         daily_digest_enabled: schedEnabled,
         daily_digest_hour: schedHour,
       })
       setSchedOpen(false)
       setToast({
         ok: true,
-        msg: schedEnabled
-          ? L(
-              `Daily Telegram report scheduled at ${String(schedHour).padStart(2, '0')}:00 (${appConfig?.timezone || 'UTC'}).`,
-              `Laporan harian Telegram dijadwalkan pukul ${String(schedHour).padStart(2, '0')}:00 (${appConfig?.timezone || 'UTC'}).`
-            )
-          : L('Daily Telegram report disabled.', 'Laporan harian Telegram dinonaktifkan.'),
+        msg:
+          res.message ||
+          (schedEnabled
+            ? L(
+                `Daily Telegram report scheduled at ${String(schedHour).padStart(2, '0')}:00 (${appConfig?.timezone || 'UTC'}).`,
+                `Laporan harian Telegram dijadwalkan pukul ${String(schedHour).padStart(2, '0')}:00 (${appConfig?.timezone || 'UTC'}).`
+              )
+            : L('Daily Telegram report disabled.', 'Laporan harian Telegram dinonaktifkan.')),
       })
       await onRefreshed()
     } catch (err) {
@@ -194,7 +196,7 @@ export const FinOpsView: React.FC<FinOpsViewProps> = ({
     setTierSaving(true)
     setToast(null)
     try {
-      await api.setNodeAccountTier(tierModal.nodeId, tier)
+      const res = await api.setNodeAccountTier(tierModal.nodeId, tier)
       setTierModal(null)
       const label =
         tier === 'auto'
@@ -204,10 +206,12 @@ export const FinOpsView: React.FC<FinOpsViewProps> = ({
           : 'PAYG (4 OCPU / 24 GB)'
       setToast({
         ok: true,
-        msg: L(
-          `Account tier for ${tierModal.nodeId} set to ${label}.`,
-          `Tipe akun ${tierModal.nodeId} diatur ke ${label}.`
-        ),
+        msg:
+          res.message ||
+          L(
+            `Account tier for ${tierModal.nodeId} set to ${label}.`,
+            `Tipe akun ${tierModal.nodeId} diatur ke ${label}.`
+          ),
       })
       await onRefreshed()
     } catch (err) {

@@ -230,9 +230,11 @@ func main() {
 	defer stop()
 
 	if cfg.DemoMode {
+		hub.auth.SetSessionTTL(2 * time.Hour)
+		hub.auth.SetRedactSessionIP(true)
 		metas := demo.Seed(st, cfg.DemoNodes)
 		hub.startDemoTicker(ctx, metas)
-		log.Printf("[hub] DEMO MODE active (%d simulated nodes) — login: %s / %s", len(metas), cfg.PanelUser, cfg.PanelPassword)
+		log.Printf("[hub] DEMO MODE active (%d simulated nodes, read-only sandbox) — login: %s / %s", len(metas), cfg.PanelUser, cfg.PanelPassword)
 	} else {
 		hub.prober.Start(ctx, 60*time.Second)
 		if cfg.TGEnabled && tgClient.Configured() {
@@ -342,10 +344,20 @@ func (h *Hub) startDemoTicker(ctx context.Context, metas []protocol.NodeMeta) {
 			case <-t.C:
 				updateDemo(tick)
 				h.broadcastOverview()
+				if tick%75 == 0 {
+					_ = h.store.PruneDemoSessions(250)
+				}
 				tick++
 			}
 		}
 	}()
+}
+
+func (h *Hub) recordAudit(actor, ip, action, target, result, detail string) {
+	if h.cfg.DemoMode {
+		return
+	}
+	_ = h.store.InsertAudit(actor, ip, action, target, result, detail)
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -353,6 +365,8 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -570,10 +584,25 @@ func (h *Hub) handleSettings(w http.ResponseWriter, r *http.Request, user string
 				return
 			}
 			hr = *body.DailyDigestHour
-			_ = h.store.SetSetting("daily_digest_hour", strconv.Itoa(hr))
 		}
 		if body.DailyDigestEnabled != nil {
 			en = *body.DailyDigestEnabled
+		}
+		if h.cfg.DemoMode {
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"ok":                   true,
+				"simulated":            true,
+				"daily_digest_hour":    hr,
+				"daily_digest_enabled": en,
+				"default_lang":         telegram.GetConfig().Lang,
+				"message":              telegram.L("Demo mode: schedule update simulated (not persisted on public demo)", "Mode demo: perubahan jadwal disimulasikan (tidak disimpan di demo publik)"),
+			})
+			return
+		}
+		if body.DailyDigestHour != nil {
+			_ = h.store.SetSetting("daily_digest_hour", strconv.Itoa(hr))
+		}
+		if body.DailyDigestEnabled != nil {
 			if en {
 				_ = h.store.SetSetting("daily_digest_enabled", "1")
 			} else {
@@ -584,7 +613,7 @@ func (h *Hub) handleSettings(w http.ResponseWriter, r *http.Request, user string
 			h.tgBot.SwitchLanguage(*body.Lang, user)
 		}
 		h.tgBot.UpdateSchedule(hr, en)
-		_ = h.store.InsertAudit(user, auth.ClientIP(r), "settings.update", "daily_digest", "ok", fmt.Sprintf("hour=%02d enabled=%v lang=%s", hr, en, telegram.GetConfig().Lang))
+		h.recordAudit(user, auth.ClientIP(r), "settings.update", "daily_digest", "ok", fmt.Sprintf("hour=%02d enabled=%v lang=%s", hr, en, telegram.GetConfig().Lang))
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"ok":                   true,
 			"daily_digest_hour":    hr,
@@ -656,26 +685,28 @@ func (h *Hub) handleLogin(w http.ResponseWriter, r *http.Request) {
 	user := strings.TrimSpace(body.Username)
 	if !h.auth.VerifyCredentials(user, body.Password) {
 		h.auth.RecordFailure(ip)
-		_ = h.store.InsertAudit(user, ip, "auth.login", "panel", "failed", "invalid credentials")
+		h.recordAudit(user, ip, "auth.login", "panel", "failed", "invalid credentials")
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": telegram.L("Invalid username or password", "Nama pengguna atau kata sandi tidak sesuai")})
 		return
 	}
 	// Check optional TOTP 2FA when enabled
-	if en, ok := h.store.GetSetting("totp_enabled"); ok && en == "1" {
-		if secret, ok := h.store.GetSetting("totp_secret"); ok && secret != "" {
-			code := strings.TrimSpace(body.TOTPCode)
-			if code == "" {
-				writeJSON(w, http.StatusOK, map[string]interface{}{
-					"authenticated": false,
-					"requires_2fa":  true,
-				})
-				return
-			}
-			if !auth.VerifyTOTP(secret, code, time.Now()) {
-				h.auth.RecordFailure(ip)
-				_ = h.store.InsertAudit(user, ip, "auth.login", "panel", "failed", "invalid 2FA code")
-				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": telegram.L("Invalid 6-digit authenticator code", "Kode autentikator 6 digit tidak valid")})
-				return
+	if !h.cfg.DemoMode {
+		if en, ok := h.store.GetSetting("totp_enabled"); ok && en == "1" {
+			if secret, ok := h.store.GetSetting("totp_secret"); ok && secret != "" {
+				code := strings.TrimSpace(body.TOTPCode)
+				if code == "" {
+					writeJSON(w, http.StatusOK, map[string]interface{}{
+						"authenticated": false,
+						"requires_2fa":  true,
+					})
+					return
+				}
+				if !auth.VerifyTOTP(secret, code, time.Now()) {
+					h.auth.RecordFailure(ip)
+					h.recordAudit(user, ip, "auth.login", "panel", "failed", "invalid 2FA code")
+					writeJSON(w, http.StatusUnauthorized, map[string]string{"error": telegram.L("Invalid 6-digit authenticator code", "Kode autentikator 6 digit tidak valid")})
+					return
+				}
 			}
 		}
 	}
@@ -683,7 +714,7 @@ func (h *Hub) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": telegram.L("Failed to create session", "Gagal membuat sesi")})
 		return
 	}
-	_ = h.store.InsertAudit(user, ip, "auth.login", "panel", "ok", "session created")
+	h.recordAudit(user, ip, "auth.login", "panel", "ok", "session created")
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"authenticated": true,
 		"username":      user,
@@ -824,13 +855,17 @@ func (h *Hub) handle2FADisable(w http.ResponseWriter, r *http.Request, user stri
 
 func (h *Hub) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if user, ok := h.auth.CurrentUser(r); ok {
-		_ = h.store.InsertAudit(user, auth.ClientIP(r), "auth.logout", "panel", "ok", "")
+		h.recordAudit(user, auth.ClientIP(r), "auth.logout", "panel", "ok", "")
 	}
 	h.auth.ClearSession(w, r)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (h *Hub) handleTelegramAuth(w http.ResponseWriter, r *http.Request) {
+	if h.cfg.DemoMode {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Telegram auth disabled in demo mode"})
+		return
+	}
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
@@ -1250,6 +1285,11 @@ func (h *Hub) handleSSE(w http.ResponseWriter, r *http.Request, user string) {
 
 	ch := make(chan []byte, 4)
 	h.sseMu.Lock()
+	if h.cfg.DemoMode && len(h.sseClients) >= 64 {
+		h.sseMu.Unlock()
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "Demo live stream capacity reached, retry shortly"})
+		return
+	}
 	h.sseClients[ch] = struct{}{}
 	h.sseMu.Unlock()
 	defer func() {
@@ -1309,12 +1349,13 @@ func (h *Hub) handleNodeSubroutes(w http.ResponseWriter, r *http.Request, user s
 	if len(parts) == 1 && parts[0] != "" && r.Method == http.MethodDelete {
 		nodeID := parts[0]
 		if h.cfg.DemoMode {
-			// Keep at least 1 simulated server in public demo so the UI never goes empty
-			nodes, _ := h.store.ListNodes()
-			if len(nodes) <= 1 {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": telegram.L("Demo mode requires at least 1 server", "Mode demo membutuhkan minimal 1 server")})
-				return
-			}
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"ok":        true,
+				"simulated": true,
+				"node_id":   nodeID,
+				"message":   telegram.L("Demo mode: server removal simulated (demo servers stay intact)", "Mode demo: penghapusan server disimulasikan (server demo tetap utuh)"),
+			})
+			return
 		}
 		h.liveMu.Lock()
 		if ac, ok := h.agents[nodeID]; ok {
@@ -1333,7 +1374,7 @@ func (h *Hub) handleNodeSubroutes(w http.ResponseWriter, r *http.Request, user s
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": telegram.L("Server not found", "Server tidak ditemukan")})
 			return
 		}
-		_ = h.store.InsertAudit(user, auth.ClientIP(r), "node.delete", nodeID, "ok", "removed server and history")
+		h.recordAudit(user, auth.ClientIP(r), "node.delete", nodeID, "ok", "removed server and history")
 		h.broadcastOverview()
 		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "node_id": nodeID})
 		return
@@ -1416,7 +1457,6 @@ func (h *Hub) handleNodeSubroutes(w http.ResponseWriter, r *http.Request, user s
 		}
 		ip := auth.ClientIP(r)
 		if h.cfg.DemoMode {
-			_ = h.store.InsertAudit(user, ip, "service."+body.Action, nodeID+"/"+unit, "ok", "simulated in demo mode")
 			writeJSON(w, http.StatusOK, protocol.RPCServiceActionResponse{
 				Unit:   unit,
 				Action: body.Action,
@@ -1449,11 +1489,9 @@ func (h *Hub) handleNodeSubroutes(w http.ResponseWriter, r *http.Request, user s
 			if h.cfg.DemoMode {
 				fmap, _ := h.store.ListFinOps()
 				if snap, ok := fmap[nodeID]; ok && snap != nil {
-					snap.TS = time.Now().Unix()
-					_ = h.store.SaveFinOps(*snap)
-					_ = h.store.InsertAudit(user, ip, "finops.refresh", nodeID, "ok", "refreshed demo snapshot")
-					h.broadcastOverview()
-					writeJSON(w, http.StatusOK, snap)
+					cp := *snap
+					cp.TS = time.Now().Unix()
+					writeJSON(w, http.StatusOK, &cp)
 					return
 				}
 				writeJSON(w, http.StatusNotFound, map[string]string{"error": "demo node not found"})
@@ -1492,24 +1530,37 @@ func (h *Hub) handleNodeSubroutes(w http.ResponseWriter, r *http.Request, user s
 				return
 			}
 			t := strings.ToLower(strings.TrimSpace(body.Tier))
+			if t != "auto" && t != "" && t != "free" && t != "payg" {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "tier must be auto, free, or payg"})
+				return
+			}
+			if t == "" {
+				t = "auto"
+			}
+			if h.cfg.DemoMode {
+				writeJSON(w, http.StatusOK, map[string]interface{}{
+					"ok":        true,
+					"simulated": true,
+					"node_id":   nodeID,
+					"tier":      t,
+					"message":   telegram.L("Demo mode: account tier switch simulated (not persisted on public demo)", "Mode demo: perubahan tipe akun disimulasikan (tidak disimpan di demo publik)"),
+				})
+				return
+			}
 			key := "node_account_tier:" + nodeID
 			switch t {
-			case "auto", "":
+			case "auto":
 				if err := h.store.DeleteSetting(key); err != nil {
 					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 					return
 				}
-				t = "auto"
 			case "free", "payg":
 				if err := h.store.SetSetting(key, t); err != nil {
 					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 					return
 				}
-			default:
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "tier must be auto, free, or payg"})
-				return
 			}
-			_ = h.store.InsertAudit(user, ip, "finops.account_tier", nodeID, "ok", "tier="+t)
+			h.recordAudit(user, ip, "finops.account_tier", nodeID, "ok", "tier="+t)
 			h.broadcastOverview()
 			writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "node_id": nodeID, "tier": t})
 
@@ -1548,7 +1599,6 @@ func (h *Hub) handleNodeSubroutes(w http.ResponseWriter, r *http.Request, user s
 				return
 			}
 			if h.cfg.DemoMode {
-				_ = h.store.InsertAudit(user, ip, "ops.nginx_reload", nodeID, "ok", "simulated in demo mode")
 				writeJSON(w, http.StatusOK, map[string]interface{}{
 					"ok":     true,
 					"output": "nginx: configuration file /etc/nginx/nginx.conf test is successful\nDemo: simulated nginx reload complete",
@@ -1572,7 +1622,6 @@ func (h *Hub) handleNodeSubroutes(w http.ResponseWriter, r *http.Request, user s
 				return
 			}
 			if h.cfg.DemoMode {
-				_ = h.store.InsertAudit(user, ip, "ops.journal_vacuum", nodeID, "ok", "simulated in demo mode")
 				writeJSON(w, http.StatusOK, map[string]interface{}{
 					"ok":     true,
 					"output": "Demo: vacuuming done, freed 142.0M of archived journals",
@@ -1714,16 +1763,11 @@ func (h *Hub) SyncAllFinOps(ctx context.Context, actor string) map[string]string
 	if h.cfg.DemoMode {
 		results := make(map[string]string)
 		fmap, _ := h.store.ListFinOps()
-		now := time.Now().Unix()
 		for id, snap := range fmap {
 			if snap != nil {
-				snap.TS = now
-				_ = h.store.SaveFinOps(*snap)
 				results[id] = "ok"
 			}
 		}
-		_ = h.store.InsertAudit(actor, "panel", "ops.sync_all_finops", "fleet", "ok", fmt.Sprintf("refreshed %d demo nodes", len(results)))
-		h.broadcastOverview()
 		return results
 	}
 	h.liveMu.RLock()
@@ -1761,43 +1805,9 @@ func (h *Hub) UpsertBudget(ctx context.Context, nodeID string, req protocol.RPCU
 		if amt <= 0 {
 			amt = 0.01
 		}
-		fmap, _ := h.store.ListFinOps()
-		if snap, ok := fmap[nodeID]; ok && snap != nil {
-			ruleType := strings.ToUpper(strings.TrimSpace(req.RuleType))
-			if ruleType != "FORECAST" {
-				ruleType = "ACTUAL"
-			}
-			email := strings.TrimSpace(req.Email)
-			if email == "" {
-				email = "ops@example.com"
-			}
-			bname := strings.TrimSpace(req.Name)
-			if bname == "" {
-				bname = "oci-monitor-anything-free-guard"
-			}
-			snap.Budgets = []protocol.BudgetItem{{
-				Name:           bname,
-				Amount:         &amt,
-				State:          "ACTIVE",
-				ResetPeriod:    "MONTHLY",
-				AlertRuleCount: 1,
-				AlertRules: []protocol.BudgetAlertRule{{
-					Name:          "oci-monitor-anything-spend-alert",
-					Type:          ruleType,
-					Threshold:     amt,
-					ThresholdType: "ABSOLUTE",
-					Recipients:    email,
-					State:         "ACTIVE",
-				}},
-			}}
-			snap.TS = time.Now().Unix()
-			_ = h.store.SaveFinOps(*snap)
-			h.broadcastOverview()
-		}
-		_ = h.store.InsertAudit(actor, "panel", "finops.budget", nodeID, "ok", fmt.Sprintf("demo amount=%.2f email=%s", amt, req.Email))
 		return protocol.RPCUpsertBudgetResponse{
 			OK:      true,
-			Message: fmt.Sprintf("Demo: updated budget to %.2f (%s)", amt, req.Email),
+			Message: telegram.L(fmt.Sprintf("Demo mode: budget update ($%.2f) simulated (not persisted on public demo)", amt), fmt.Sprintf("Mode demo: pembaruan budget ($%.2f) disimulasikan (tidak disimpan di demo publik)", amt)),
 		}, nil
 	}
 	res, err := h.callAgentRPC(ctx, nodeID, "upsert_budget", req, 45*time.Second)
@@ -1864,7 +1874,7 @@ func (h *Hub) SetDailySchedule(hour int, enabled bool, actor string) {
 }
 
 func (h *Hub) LogAudit(actor, ip, action, target, result, detail string) {
-	_ = h.store.InsertAudit(actor, ip, action, target, result, detail)
+	h.recordAudit(actor, ip, action, target, result, detail)
 }
 
 func (h *Hub) handleChartPNG(w http.ResponseWriter, r *http.Request, user string) {
@@ -1891,12 +1901,10 @@ func (h *Hub) handleTelegramDigest(w http.ResponseWriter, r *http.Request, user 
 	mode := r.URL.Query().Get("mode")
 	if h.cfg.DemoMode {
 		if mode == "daily" {
-			_ = h.store.InsertAudit(user, auth.ClientIP(r), "ops.daily_briefing", "telegram", "ok", "simulated in demo mode")
-			writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "message": telegram.L("Demo: Daily Free-Tier Report simulated (configure TG_BOT_TOKEN on your own server for live delivery)", "Demo: Laporan Harian Always Free disimulasikan (isi TG_BOT_TOKEN di server Anda untuk pengiriman langsung)")})
+			writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "simulated": true, "message": telegram.L("Demo: Daily Free-Tier Report simulated (configure TG_BOT_TOKEN on your own server for live delivery)", "Demo: Laporan Harian Always Free disimulasikan (isi TG_BOT_TOKEN di server Anda untuk pengiriman langsung)")})
 			return
 		}
-		_ = h.store.InsertAudit(user, auth.ClientIP(r), "ops.telegram_digest", "telegram", "ok", "simulated in demo mode")
-		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "message": telegram.L("Demo: Visual Telegram digest simulated (configure TG_BOT_TOKEN on your own server for live delivery)", "Demo: Laporan visual Telegram disimulasikan (isi TG_BOT_TOKEN di server Anda untuk pengiriman langsung)")})
+		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "simulated": true, "message": telegram.L("Demo: Visual Telegram digest simulated (configure TG_BOT_TOKEN on your own server for live delivery)", "Demo: Laporan visual Telegram disimulasikan (isi TG_BOT_TOKEN di server Anda untuk pengiriman langsung)")})
 		return
 	}
 	if mode == "daily" {
@@ -1957,33 +1965,20 @@ func (h *Hub) handleProbes(w http.ResponseWriter, r *http.Request, user string) 
 			req.Category = "app"
 		}
 		if h.cfg.DemoMode {
-			if existing, err := h.store.ListProbeViews(); err == nil && len(existing) >= 12 {
-				writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": telegram.L("Demo endpoint limit reached (max 12)", "Batas endpoint demo tercapai (maks 12)")})
-				return
-			}
+			writeJSON(w, http.StatusCreated, map[string]interface{}{
+				"id":        999,
+				"simulated": true,
+				"message":   telegram.L("Demo mode: endpoint creation simulated (not persisted on public demo)", "Mode demo: penambahan endpoint disimulasikan (tidak disimpan di demo publik)"),
+			})
+			return
 		}
 		id, err := h.store.CreateProbe(req)
 		if err != nil {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 			return
 		}
-		_ = h.store.InsertAudit(user, auth.ClientIP(r), "probe.create", req.URL, "ok", req.Name)
-		if h.cfg.DemoMode {
-			days := 78
-			_ = h.store.InsertProbeResult(protocol.ProbeResult{
-				ProbeID:     id,
-				TS:          time.Now().Unix(),
-				StatusCode:  200,
-				OK:          true,
-				TTFBMs:      39,
-				SSLDaysLeft: &days,
-				SSLIssuer:   "Let's Encrypt R11",
-				TLSVersion:  "TLS 1.3",
-			})
-			h.broadcastOverview()
-		} else {
-			go h.prober.RunOnce(context.Background())
-		}
+		h.recordAudit(user, auth.ClientIP(r), "probe.create", req.URL, "ok", req.Name)
+		go h.prober.RunOnce(context.Background())
 		writeJSON(w, http.StatusCreated, map[string]interface{}{"id": id})
 
 	default:
@@ -2017,11 +2012,19 @@ func (h *Hub) handleProbeItem(w http.ResponseWriter, r *http.Request, user strin
 		return
 	}
 	if r.Method == http.MethodDelete {
+		if h.cfg.DemoMode {
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"ok":        true,
+				"simulated": true,
+				"message":   telegram.L("Demo mode: endpoint deletion simulated (demo endpoints stay intact)", "Mode demo: penghapusan endpoint disimulasikan (endpoint demo tetap utuh)"),
+			})
+			return
+		}
 		if err := h.store.DeleteProbe(id); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		_ = h.store.InsertAudit(user, auth.ClientIP(r), "probe.delete", fmt.Sprintf("probe#%d", id), "ok", "")
+		h.recordAudit(user, auth.ClientIP(r), "probe.delete", fmt.Sprintf("probe#%d", id), "ok", "")
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}
@@ -2046,13 +2049,22 @@ func (h *Hub) handleClearResolvedAlerts(w http.ResponseWriter, r *http.Request, 
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	if h.cfg.DemoMode {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"ok":        true,
+			"cleared":   0,
+			"simulated": true,
+			"message":   telegram.L("Demo mode: clear resolved alerts simulated (demo state stays intact)", "Mode demo: pembersihan alert teratasi disimulasikan (data demo tetap utuh)"),
+		})
+		return
+	}
 	cleared, err := h.store.ClearResolvedAlerts()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if cleared > 0 {
-		_ = h.store.InsertAudit(user, auth.ClientIP(r), "alert.clear_resolved", fmt.Sprintf("%d alerts", cleared), "ok", "")
+		h.recordAudit(user, auth.ClientIP(r), "alert.clear_resolved", fmt.Sprintf("%d alerts", cleared), "ok", "")
 		h.broadcastOverview()
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "cleared": cleared})
@@ -2067,11 +2079,19 @@ func (h *Hub) handleAlertItem(w http.ResponseWriter, r *http.Request, user strin
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid id"})
 			return
 		}
+		if h.cfg.DemoMode {
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"ok":        true,
+				"simulated": true,
+				"message":   telegram.L("Demo mode: alert acknowledgement simulated (not persisted on public demo)", "Mode demo: konfirmasi alert disimulasikan (tidak disimpan di demo publik)"),
+			})
+			return
+		}
 		if err := h.store.AcknowledgeAlert(id); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		_ = h.store.InsertAudit(user, auth.ClientIP(r), "alert.ack", fmt.Sprintf("alert#%d", id), "ok", "")
+		h.recordAudit(user, auth.ClientIP(r), "alert.ack", fmt.Sprintf("alert#%d", id), "ok", "")
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}
@@ -2084,10 +2104,10 @@ func (h *Hub) handleTestTelegram(w http.ResponseWriter, r *http.Request, user st
 		return
 	}
 	if h.cfg.DemoMode {
-		_ = h.store.InsertAudit(user, auth.ClientIP(r), "alert.test_telegram", "telegram", "ok", "simulated in demo mode")
 		writeJSON(w, http.StatusOK, map[string]interface{}{
-			"ok":      true,
-			"message": telegram.L("Demo: Telegram test alert simulated", "Demo: Uji notifikasi Telegram disimulasikan"),
+			"ok":        true,
+			"simulated": true,
+			"message":   telegram.L("Demo: Telegram test alert simulated", "Demo: Uji notifikasi Telegram disimulasikan"),
 		})
 		return
 	}

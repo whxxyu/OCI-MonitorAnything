@@ -767,6 +767,22 @@ func (s *Store) DeleteSession(token string) error {
 	return err
 }
 
+// PruneDemoSessions removes expired sessions and caps total active rows so public demo SQLite never bloats.
+func (s *Store) PruneDemoSessions(maxRows int) error {
+	if maxRows < 10 {
+		maxRows = 100
+	}
+	now := time.Now().Unix()
+	if _, err := s.db.Exec(`DELETE FROM sessions WHERE expires_at < ?`, now); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`
+		DELETE FROM sessions WHERE token NOT IN (
+			SELECT token FROM sessions ORDER BY expires_at DESC LIMIT ?
+		)`, maxRows)
+	return err
+}
+
 func (s *Store) PruneOldData() error {
 	now := time.Now().Unix()
 	cutoff30d := now - 30*86400

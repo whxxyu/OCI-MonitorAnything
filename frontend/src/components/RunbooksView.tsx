@@ -67,9 +67,11 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
     const target = deleteTarget
     setDeleting(true)
     try {
-      await api.deleteNode(target.id)
+      const res = await api.deleteNode(target.id)
       setDeleteTarget(null)
-      const msg = L(`Removed server ${target.id} and its history.`, `Server ${target.id} beserta riwayatnya berhasil dihapus.`)
+      const msg =
+        res.message ||
+        L(`Removed server ${target.id} and its history.`, `Server ${target.id} beserta riwayatnya berhasil dihapus.`)
       const now = new Date().toLocaleTimeString(lang === 'id' ? 'id-ID' : 'en-US', { hour12: false })
       setConsoleLog((prev) => [
         { id: Date.now(), ts: now, action: 'node.delete', target: target.id, ok: true, output: msg },

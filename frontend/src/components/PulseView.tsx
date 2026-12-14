@@ -46,8 +46,8 @@ export const PulseView: React.FC<PulseViewProps> = memo(
       if (!deleteTarget) return
       setDeleting(true)
       try {
-        await api.deleteNode(deleteTarget.id)
-        onNotify?.(L(`Removed server ${deleteTarget.id}.`, `Server ${deleteTarget.id} berhasil dihapus.`))
+        const res = await api.deleteNode(deleteTarget.id)
+        onNotify?.(res.message || L(`Removed server ${deleteTarget.id}.`, `Server ${deleteTarget.id} berhasil dihapus.`))
         setDeleteTarget(null)
         onUpdated?.()
       } catch (err) {

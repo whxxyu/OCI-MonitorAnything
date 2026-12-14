@@ -16,11 +16,12 @@ import (
 const CookieName = "oci_noc_session"
 
 type Manager struct {
-	username     string
-	password     string
-	cookieSecure bool
-	sessionTTL   time.Duration
-	store        *store.Store
+	username        string
+	password        string
+	cookieSecure    bool
+	redactSessionIP bool
+	sessionTTL      time.Duration
+	store           *store.Store
 
 	mu       sync.Mutex
 	attempts map[string][]time.Time
@@ -35,6 +36,16 @@ func NewManager(st *store.Store, username, password string, cookieSecure bool) *
 		store:        st,
 		attempts:     make(map[string][]time.Time),
 	}
+}
+
+func (m *Manager) SetSessionTTL(d time.Duration) {
+	if d > 0 {
+		m.sessionTTL = d
+	}
+}
+
+func (m *Manager) SetRedactSessionIP(redact bool) {
+	m.redactSessionIP = redact
 }
 
 func ClientIP(r *http.Request) string {
@@ -60,11 +71,30 @@ func (m *Manager) CheckRateLimit(ip string) bool {
 	defer m.mu.Unlock()
 	now := time.Now()
 	cutoff := now.Add(-5 * time.Minute)
+	if len(m.attempts) > 4096 {
+		for k, list := range m.attempts {
+			kept := list[:0]
+			for _, ts := range list {
+				if ts.After(cutoff) {
+					kept = append(kept, ts)
+				}
+			}
+			if len(kept) == 0 {
+				delete(m.attempts, k)
+			} else {
+				m.attempts[k] = kept
+			}
+		}
+	}
 	recent := m.attempts[ip][:0]
 	for _, ts := range m.attempts[ip] {
 		if ts.After(cutoff) {
 			recent = append(recent, ts)
 		}
+	}
+	if len(recent) == 0 {
+		delete(m.attempts, ip)
+		return true
 	}
 	m.attempts[ip] = recent
 	return len(recent) < 12
@@ -89,7 +119,13 @@ func (m *Manager) IssueSession(w http.ResponseWriter, r *http.Request, user stri
 	}
 	token := hex.EncodeToString(buf)
 	exp := time.Now().Add(m.sessionTTL)
-	if err := m.store.CreateSession(token, user, ClientIP(r), r.UserAgent(), exp.Unix()); err != nil {
+	ip := ClientIP(r)
+	ua := r.UserAgent()
+	if m.redactSessionIP {
+		ip = "demo"
+		ua = "demo"
+	}
+	if err := m.store.CreateSession(token, user, ip, ua, exp.Unix()); err != nil {
 		return "", err
 	}
 	http.SetCookie(w, &http.Cookie{
