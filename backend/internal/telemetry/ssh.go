@@ -13,9 +13,8 @@ import (
 )
 
 var (
-	ssPIDRe        = regexp.MustCompile(`pid=(\d+)`)
-	sshdUserTTYRe  = regexp.MustCompile(`sshd(?:-session)?:\s+([^\s@\[\]]+)@([^\s,\]]+)`)
-	sshdPrivUserRe = regexp.MustCompile(`sshd(?:-session)?:\s+([^\s@\[\]]+)\s+\[priv\]`)
+	ssPIDRe       = regexp.MustCompile(`pid=(\d+)`)
+	sshdUserTTYRe = regexp.MustCompile(`sshd(?:-session)?:\s+([^\s@\[\]]+)@([^\s,\]]+)`)
 )
 
 func parseWOutput(raw string) []protocol.SSHSession {
@@ -60,12 +59,19 @@ func parseWhoOutput(raw string) []protocol.SSHSession {
 	return out
 }
 
+// parseSSHDProcCmdline only accepts post-authentication OpenSSH session processes
+// (e.g. "sshd-session: root@pts/0", "sshd-session: root@notty", "sshd: ubuntu@internal-sftp").
+// Pre-authentication sockets ("sshd-session: root [priv]", "[net]", "[accepted]", "[listener]")
+// are deliberately ignored so port-22 brute-force probes are never reported as active logins.
 func parseSSHDProcCmdline(cmdline string) (user, tty string) {
+	if strings.Contains(cmdline, "[priv]") ||
+		strings.Contains(cmdline, "[net]") ||
+		strings.Contains(cmdline, "[accepted]") ||
+		strings.Contains(cmdline, "[listener]") {
+		return "", ""
+	}
 	if m := sshdUserTTYRe.FindStringSubmatch(cmdline); len(m) == 3 {
 		return m[1], m[2]
-	}
-	if m := sshdPrivUserRe.FindStringSubmatch(cmdline); len(m) == 2 {
-		return m[1], "ssh"
 	}
 	return "", ""
 }
@@ -86,24 +92,24 @@ func parseEstablishedSSHD(raw string, lookupProc func(pid string) (user, tty, lo
 		if host, _, err := net.SplitHostPort(peer); err == nil {
 			from = strings.Trim(host, "[]")
 		}
-		user, tty, loginTime := "ssh", "ssh", ""
+		user, tty, loginTime := "", "", ""
 		for _, pm := range ssPIDRe.FindAllStringSubmatch(line, -1) {
 			if len(pm) < 2 {
 				continue
 			}
 			u, t, lt := lookupProc(pm[1])
-			if u != "" {
+			if u != "" && t != "" {
 				user = u
-				if t != "" {
-					tty = t
-				}
+				tty = t
 				if lt != "" {
 					loginTime = lt
 				}
-				if tty != "ssh" {
-					break // prefer the child `user@pts/N` process over `[priv]`
-				}
+				break // matched an authenticated post-auth `user@tty` process
 			}
+		}
+		// Never report unauthenticated pre-auth TCP handshakes / brute-force probes
+		if user == "" || tty == "" {
+			continue
 		}
 		out = append(out, protocol.SSHSession{
 			User:      user,

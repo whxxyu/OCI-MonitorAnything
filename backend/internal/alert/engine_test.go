@@ -75,13 +75,33 @@ func TestSSHWatchdogBaselineAndNewSession(t *testing.T) {
 		t.Fatalf("expected 1 active ssh-watchdog alert, got %+v", alerts)
 	}
 
-	// Third frame: session disconnects -> auto-resolves cleanly
+	// Third frame: session disconnects -> auto-resolves cleanly (quietly, without second recovery webhook)
 	eng.EvaluateSSH("oracle-id", []protocol.SSHSession{
 		{User: "ubuntu", TTY: "pts/0", From: "1.1.1.1", LoginTime: "10:00"},
 	})
 	alerts, _ = st.ListAlerts(10)
 	if len(alerts) != 1 || alerts[0].Status != "resolved" {
 		t.Fatalf("expected ssh-watchdog alert to auto-resolve on disconnect, got %+v", alerts)
+	}
+
+	// Fourth frame: legacy pre-auth bogus session (tty="ssh") MUST be ignored
+	eng.EvaluateSSH("oracle-id", []protocol.SSHSession{
+		{User: "ubuntu", TTY: "pts/0", From: "1.1.1.1", LoginTime: "10:00"},
+		{User: "root", TTY: "ssh", From: "203.0.113.71", LoginTime: "10:06"},
+	})
+	alerts, _ = st.ListAlerts(10)
+	if len(alerts) != 1 {
+		t.Fatalf("legacy pre-auth tty=ssh session must be ignored, got %d alerts", len(alerts))
+	}
+
+	// Fifth frame: immediate reconnect from same IP within cooldown MUST NOT create duplicate spam alert
+	eng.EvaluateSSH("oracle-id", []protocol.SSHSession{
+		{User: "ubuntu", TTY: "pts/0", From: "1.1.1.1", LoginTime: "10:00"},
+		{User: "root", TTY: "pts/2", From: "8.8.8.8", LoginTime: "10:07"},
+	})
+	alerts, _ = st.ListAlerts(10)
+	if len(alerts) != 1 {
+		t.Fatalf("expected cooldown to suppress burst re-alert from same IP, got %d alerts", len(alerts))
 	}
 }
 

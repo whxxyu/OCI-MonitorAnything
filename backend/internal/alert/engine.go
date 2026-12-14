@@ -94,7 +94,10 @@ type Engine struct {
 	dockerDownSince  map[string]time.Time
 	sshInitialized   map[string]bool
 	sshActiveKeys    map[string]map[string]protocol.SSHSession
+	sshLastNotified  map[string]time.Time
 }
+
+const sshNotifyCooldown = 10 * time.Minute
 
 func NewEngine(st *store.Store, tgClient *telegram.Client, tgEnabled bool) *Engine {
 	e := &Engine{
@@ -108,6 +111,7 @@ func NewEngine(st *store.Store, tgClient *telegram.Client, tgEnabled bool) *Engi
 		dockerDownSince:  make(map[string]time.Time),
 		sshInitialized:   make(map[string]bool),
 		sshActiveKeys:    make(map[string]map[string]protocol.SSHSession),
+		sshLastNotified:  make(map[string]time.Time),
 	}
 	e.LoadThresholdsFromStore()
 	return e
@@ -279,6 +283,26 @@ func (e *Engine) resolve(ruleKey, title, nodeID string) {
 			}
 			go hookFn("resolved", "info", nodeID, src, title, telegram.L("Recovered and operating normally.", "Sudah pulih dan berjalan normal."), dur)
 		}
+	}
+}
+
+// resolveQuiet marks an informational alert (such as an ended SSH session) as resolved
+// in SQLite and updates the original Telegram message in-place without sending a second
+// noisy "resolved" notification message.
+func (e *Engine) resolveQuiet(ruleKey, nodeID string) {
+	resolved, _, origMsgID, rec, err := e.store.ResolveAlertByRule(ruleKey)
+	if err != nil || !resolved {
+		return
+	}
+	if silenced, _ := e.store.IsUnderMaintenance(nodeID); silenced {
+		return
+	}
+	if e.tgEnabled && origMsgID > 0 && rec != nil {
+		go func(mid int64, r protocol.AlertRecord) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = e.tg.EditRichMessage(ctx, "", mid, telegram.FormatAlertCard(r, "", ""), nil, telegram.AlertKeyboard(0, true, ""))
+		}(origMsgID, *rec)
 	}
 }
 
@@ -480,10 +504,16 @@ func (e *Engine) EvaluateSSH(nodeID string, sessions []protocol.SSHSession) {
 	cur := make(map[string]protocol.SSHSession, len(sessions))
 	for _, s := range sessions {
 		from := strings.TrimSpace(s.From)
-		if from == "" || from == "-" || strings.EqualFold(from, "local") || from == "127.0.0.1" || from == "::1" {
+		tty := strings.TrimSpace(s.TTY)
+		user := strings.TrimSpace(s.User)
+		if user == "" || from == "" || from == "-" || strings.EqualFold(from, "local") || from == "127.0.0.1" || from == "::1" {
 			continue
 		}
-		key := fmt.Sprintf("%s|%s", strings.TrimSpace(s.User), from)
+		// Defense-in-depth: ignore legacy unauthenticated pre-auth fallback entries (tty="ssh" or [priv]/[net])
+		if tty == "" || strings.EqualFold(tty, "ssh") || strings.Contains(tty, "[") {
+			continue
+		}
+		key := fmt.Sprintf("%s|%s", user, from)
 		cur[key] = s
 	}
 
@@ -497,8 +527,14 @@ func (e *Engine) EvaluateSSH(nodeID string, sessions []protocol.SSHSession) {
 		return
 	}
 	var newSessions []protocol.SSHSession
+	now := time.Now()
 	for k, s := range cur {
 		if _, existed := prev[k]; !existed {
+			coolKey := nodeID + "|" + k
+			if last, ok := e.sshLastNotified[coolKey]; ok && now.Sub(last) < sshNotifyCooldown {
+				continue
+			}
+			e.sshLastNotified[coolKey] = now
 			newSessions = append(newSessions, s)
 		}
 	}
@@ -529,7 +565,7 @@ func (e *Engine) EvaluateSSH(nodeID string, sessions []protocol.SSHSession) {
 	}
 	for _, s := range endedSessions {
 		ruleKey := fmt.Sprintf("ssh_login:%s:%s:%s", nodeID, s.User, s.From)
-		e.resolve(ruleKey, fmt.Sprintf(telegram.L("SSH session %s@%s (%s)", "Sesi SSH %s@%s (%s)"), s.User, nodeID, s.From), nodeID)
+		e.resolveQuiet(ruleKey, nodeID)
 	}
 }
 
