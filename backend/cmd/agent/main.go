@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -28,6 +29,43 @@ func appVersion() string {
 	return strings.TrimPrefix(strings.TrimSpace(version), "v")
 }
 
+// resolveNodeID picks a stable node identifier that survives Docker container recreation:
+// 1. Explicit NODE_ID env var
+// 2. Host-mounted /host/etc/hostname (when running in Docker)
+// 3. OCI IMDSv2 instance displayName (when running inside a container on OCI)
+// 4. OS hostname fallback
+func resolveNodeID() string {
+	if v := strings.TrimSpace(os.Getenv("NODE_ID")); v != "" {
+		return v
+	}
+	if b, err := os.ReadFile("/host/etc/hostname"); err == nil {
+		if h := strings.TrimSpace(string(b)); h != "" {
+			return h
+		}
+	}
+	_, inDocker := os.Stat("/.dockerenv")
+	_, inPodman := os.Stat("/run/.containerenv")
+	if inDocker == nil || inPodman == nil {
+		req, err := http.NewRequest("GET", "http://169.254.169.254/opc/v2/instance/displayName", nil)
+		if err == nil {
+			req.Header.Set("Authorization", "Bearer Oracle")
+			cl := &http.Client{Timeout: 2 * time.Second}
+			if resp, err := cl.Do(req); err == nil {
+				defer resp.Body.Close()
+				if resp.StatusCode == http.StatusOK {
+					if b, err := io.ReadAll(io.LimitReader(resp.Body, 256)); err == nil {
+						if name := strings.TrimSpace(string(b)); name != "" {
+							return name
+						}
+					}
+				}
+			}
+		}
+	}
+	h, _ := os.Hostname()
+	return strings.TrimSpace(h)
+}
+
 func main() {
 	checkOCI := flag.Bool("check-oci", false, "Run OCI IMDSv2 & IAM preflight diagnostics and exit")
 	setupBudget := flag.Bool("setup-budget", false, "Create or update OCI budget alert guard and exit")
@@ -43,11 +81,7 @@ func main() {
 		return
 	}
 
-	nodeID := strings.TrimSpace(os.Getenv("NODE_ID"))
-	if nodeID == "" {
-		h, _ := os.Hostname()
-		nodeID = h
-	}
+	nodeID := resolveNodeID()
 
 	if *checkOCI {
 		fin := oci.NewCollector(nodeID)

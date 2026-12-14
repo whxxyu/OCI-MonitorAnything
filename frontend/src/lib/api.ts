@@ -22,7 +22,9 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
   try {
     data = text ? JSON.parse(text) : null
   } catch {
-    data = { error: text || `HTTP ${res.status}` }
+    const trimmed = text.trim()
+    const isHTML = trimmed.startsWith('<!') || trimmed.startsWith('<html') || trimmed.startsWith('<HTML')
+    data = { error: isHTML ? `HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}` : trimmed || `HTTP ${res.status}` }
   }
   if (!res.ok) {
     if (res.status === 401 && !url.startsWith('/api/auth/')) {
@@ -46,10 +48,30 @@ export const api = {
       demo_mode?: boolean
     }>('/api/auth/me'),
 
-  login: (username: string, password: string) =>
-    req<{ authenticated: boolean; username: string }>('/api/auth/login', {
+  login: (username: string, password: string, totpCode = '') =>
+    req<{ authenticated: boolean; requires_2fa?: boolean; username?: string }>('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, ...(totpCode ? { totp_code: totpCode } : {}) }),
+    }),
+
+  twoFAStatus: () => req<{ enabled: boolean; demo_mode?: boolean }>('/api/auth/2fa'),
+
+  twoFASetup: () =>
+    req<{ secret: string; otpauth_uri: string; issuer: string; account: string; demo_mode?: boolean }>(
+      '/api/auth/2fa/setup',
+      { method: 'POST' }
+    ),
+
+  twoFAEnable: (code: string) =>
+    req<{ ok: boolean; enabled: boolean; message?: string }>('/api/auth/2fa/enable', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+
+  twoFADisable: (password: string, code: string) =>
+    req<{ ok: boolean; enabled: boolean; message?: string }>('/api/auth/2fa/disable', {
+      method: 'POST',
+      body: JSON.stringify({ password, code }),
     }),
 
   telegramAuth: (initData: string) =>
@@ -100,6 +122,11 @@ export const api = {
       { method: 'POST', body: JSON.stringify(payload) }
     ),
 
+  deleteNode: (nodeId: string) =>
+    req<{ ok: boolean; node_id: string }>(`/api/nodes/${encodeURIComponent(nodeId)}`, {
+      method: 'DELETE',
+    }),
+
   setNodeAccountTier: (nodeId: string, tier: 'auto' | 'free' | 'payg') =>
     req<{ ok: boolean; node_id: string; tier: string }>(
       `/api/nodes/${encodeURIComponent(nodeId)}/finops/account-tier`,
@@ -134,7 +161,7 @@ export const api = {
   clearResolvedAlerts: () =>
     req<{ ok: boolean; cleared: number }>('/api/alerts/clear-resolved', { method: 'POST' }),
 
-  testTelegram: () => req<{ ok: boolean }>('/api/alerts/test-telegram', { method: 'POST' }),
+  testTelegram: () => req<{ ok: boolean; message?: string }>('/api/alerts/test-telegram', { method: 'POST' }),
 
   audit: () => req<{ audit: AuditRecord[] }>('/api/audit'),
 

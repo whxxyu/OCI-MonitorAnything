@@ -284,12 +284,13 @@ const AppShell: React.FC<{
     if (action === 'digest') {
       setDigestBusy(true)
       try {
-        await api.sendTelegramDigest()
+        const res = await api.sendTelegramDigest()
         notify(
-          L(
-            `Fleet digest delivered to Telegram${botTag}.`,
-            `Laporan ringkasan server berhasil dikirim ke Telegram${botTag}.`
-          )
+          res?.message ||
+            L(
+              `Server digest delivered to Telegram${botTag}.`,
+              `Laporan ringkasan server berhasil dikirim ke Telegram${botTag}.`
+            )
         )
       } catch (err) {
         notify(`${L('Delivery failed', 'Pengiriman laporan gagal')}: ${err instanceof Error ? err.message : 'error'}`)
@@ -706,6 +707,8 @@ const AppShell: React.FC<{
               onNavigate={navigate}
               onQuickDigest={() => handleRunGlobalAction('digest')}
               onAddNode={() => setAddNodeOpen(true)}
+              onUpdated={fetchOverview}
+              onNotify={notify}
               digestBusy={digestBusy}
             />
           ) : tab === 'endpoints' ? (

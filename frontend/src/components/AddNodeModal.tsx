@@ -11,6 +11,7 @@ interface AddNodeModalProps {
 export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, onClose }) => {
   const { L } = useI18n()
   const [nodeId, setNodeId] = useState('oci-node-2')
+  const [installMethod, setInstallMethod] = useState<'native' | 'docker'>('native')
   const [baseCmd, setBaseCmd] = useState('')
   const [hubWs, setHubWs] = useState('')
   const [loading, setLoading] = useState(false)
@@ -34,7 +35,14 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, onClose }) => 
   if (!open) return null
 
   const safeId = (nodeId.trim() || 'oci-node-2').replace(/[^a-zA-Z0-9._-]/g, '-')
-  const finalCmd = baseCmd.replace(/--node-id\s+\S+/, `--node-id ${safeId}`)
+  const nativeCmd = baseCmd.replace(/--node-id\s+\S+/, `--node-id ${safeId}`)
+  const tokenMatch = baseCmd.match(/--token\s+"([^"]+)"/)
+  const extractedToken = tokenMatch ? tokenMatch[1] : '<YOUR_AGENT_TOKEN>'
+  const dockerCmd = hubWs
+    ? `curl -fsSLO https://raw.githubusercontent.com/whxxyu/OCI-MonitorAnything/main/docker-compose.agent.yml && HUB_WS_URL="${hubWs}" AGENT_TOKEN="${extractedToken}" NODE_ID="${safeId}" docker compose -f docker-compose.agent.yml up -d`
+    : ''
+  const finalCmd = installMethod === 'docker' ? dockerCmd : nativeCmd
+  const isInsecureWS = hubWs.startsWith('ws://')
 
   const copyCmd = async () => {
     if (!finalCmd) return
@@ -95,11 +103,33 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, onClose }) => 
         </div>
 
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[var(--text-secondary)] inline-flex items-center gap-1.5">
-              <Terminal className="h-3.5 w-3.5 text-sky-400" />
-              {L('Run on the new server (SSH as root)', 'Jalankan di server baru (SSH sebagai root)')}
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium text-[var(--text-secondary)] inline-flex items-center gap-1.5">
+                <Terminal className="h-3.5 w-3.5 text-sky-400" />
+                {L('Install Method', 'Metode Pasang')}
+              </span>
+              <div className="inline-flex p-0.5 rounded-lg aurora-elevated">
+                <button
+                  type="button"
+                  onClick={() => setInstallMethod('native')}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-mono cursor-pointer transition-colors ${
+                    installMethod === 'native' ? 'seg-active' : 'border border-transparent text-[var(--text-muted)]'
+                  }`}
+                >
+                  Native
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInstallMethod('docker')}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-mono cursor-pointer transition-colors ${
+                    installMethod === 'docker' ? 'seg-active' : 'border border-transparent text-[var(--text-muted)]'
+                  }`}
+                >
+                  Docker
+                </button>
+              </div>
+            </div>
             <button
               onClick={copyCmd}
               disabled={!finalCmd}
@@ -117,6 +147,15 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, onClose }) => 
               ? error
               : finalCmd}
           </div>
+
+          {isInsecureWS && (
+            <div className="rounded-xl px-3 py-2 text-[11px] bg-amber-500/10 border border-amber-500/25 text-amber-300 leading-relaxed">
+              {L(
+                'Security tip: Hub is currently using unencrypted ws://. Set PORTAL_URL=https://your-domain on the Hub so remote servers connect over encrypted wss://.',
+                'Tips keamanan: Hub saat ini masih memakai ws:// tanpa enkripsi. Isi PORTAL_URL=https://domain-anda di Hub agar server remote terhubung lewat wss:// terenkripsi.'
+              )}
+            </div>
+          )}
         </div>
 
         <div className="text-[11px] text-[var(--text-muted)] space-y-1 pt-2 border-t border-[var(--border-subtle)]">

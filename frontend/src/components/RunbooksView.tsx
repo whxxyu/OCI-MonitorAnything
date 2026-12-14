@@ -59,6 +59,30 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
   const { lang, L } = useI18n()
   const [busyKey, setBusyKey] = useState('')
   const [consoleLog, setConsoleLog] = useState<ExecEntry[]>([])
+  const [deleteTarget, setDeleteTarget] = useState<OverviewNode | null>(null)
+  const [deleting, setDeleting] = useState(false)
+
+  const handleDeleteNode = async () => {
+    if (!deleteTarget) return
+    const target = deleteTarget
+    setDeleting(true)
+    try {
+      await api.deleteNode(target.id)
+      setDeleteTarget(null)
+      const msg = L(`Removed server ${target.id} and its history.`, `Server ${target.id} beserta riwayatnya berhasil dihapus.`)
+      const now = new Date().toLocaleTimeString(lang === 'id' ? 'id-ID' : 'en-US', { hour12: false })
+      setConsoleLog((prev) => [
+        { id: Date.now(), ts: now, action: 'node.delete', target: target.id, ok: true, output: msg },
+        ...prev.slice(0, 14),
+      ])
+      onNotify(msg)
+      onUpdated()
+    } catch (err) {
+      onNotify(`Error: ${err instanceof Error ? err.message : L('Failed to remove server', 'Gagal menghapus server')}`)
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   const botTag = botUsername ? ` (@${botUsername})` : ''
 
@@ -131,10 +155,13 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
             busy={busyKey === 'digest'}
             onRun={() =>
               runOp('digest', 'telegram-digest', 'all-servers', async () => {
-                await api.sendTelegramDigest()
-                return L(
-                  `Server digest sent to Telegram${botTag}.`,
-                  `Laporan ringkasan server berhasil dikirim ke Telegram${botTag}.`
+                const res = await api.sendTelegramDigest()
+                return (
+                  res?.message ||
+                  L(
+                    `Server digest sent to Telegram${botTag}.`,
+                    `Laporan ringkasan server berhasil dikirim ke Telegram${botTag}.`
+                  )
                 )
               })
             }
@@ -150,10 +177,13 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
             busy={busyKey === 'daily'}
             onRun={() =>
               runOp('daily', 'telegram-daily-report', 'fleet', async () => {
-                await api.sendTelegramDigest('daily')
-                return L(
-                  `Daily free-tier report delivered to Telegram${botTag}.`,
-                  `Laporan harian Always Free berhasil dikirim ke Telegram${botTag}.`
+                const res = await api.sendTelegramDigest('daily')
+                return (
+                  res?.message ||
+                  L(
+                    `Daily free-tier report delivered to Telegram${botTag}.`,
+                    `Laporan harian Always Free berhasil dikirim ke Telegram${botTag}.`
+                  )
                 )
               })
             }
@@ -169,8 +199,8 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
             busy={busyKey === 'test-tg'}
             onRun={() =>
               runOp('test-tg', 'test-telegram', botUsername ? `@${botUsername}` : 'telegram', async () => {
-                await api.testTelegram()
-                return L('Telegram test message delivered.', 'Pesan uji coba Telegram berhasil terkirim.')
+                const res = await api.testTelegram()
+                return res?.message || L('Telegram test message delivered.', 'Pesan uji coba Telegram berhasil terkirim.')
               })
             }
           />
@@ -303,6 +333,66 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
         </div>
       </section>
 
+      {/* 2b. Registered Agents / Managed Servers (Remove Stale or Unused Nodes) */}
+      <section className="aurora-card rounded-2xl p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-2">
+              <Server className="h-3.5 w-3.5 text-cyan-400" />
+              {L('Registered Servers & Agents', 'Server & Agen Terdaftar')}
+            </h2>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              {L(
+                'Clean up offline, recreated Docker, or decommissioned servers from your dashboard.',
+                'Hapus server yang sudah offline, bekas recreate Docker, atau sudah tidak terpakai.'
+              )}
+            </p>
+          </div>
+          <span className="text-[11px] font-mono text-[var(--text-muted)]">
+            {nodes.length} {L(nodes.length === 1 ? 'server' : 'servers', 'server')}
+          </span>
+        </div>
+
+        <div className="divide-y divide-[var(--border-subtle)]">
+          {nodes.map((n) => {
+            const online = n.status === 'online'
+            return (
+              <div key={n.id} className="py-2.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className={`h-2 w-2 rounded-full shrink-0 ${online ? 'dot-live' : 'bg-rose-500'}`} />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-mono font-semibold text-[var(--text-primary)] truncate">
+                        {n.id}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                          online
+                            ? 'bg-sky-400/12 text-sky-300 border border-sky-400/25'
+                            : 'bg-rose-500/12 text-rose-300 border border-rose-500/30'
+                        }`}
+                      >
+                        {online ? L('ONLINE', 'AKTIF') : L('OFFLINE', 'TERPUTUS')}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
+                      {n.region || '—'} · {n.public_ip || '—'} · {n.agent_version ? `v${n.agent_version}` : 'agent'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setDeleteTarget(n)}
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-mono bg-rose-500/12 border border-rose-500/30 text-rose-300 hover:bg-rose-500/20 inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  {L('Remove', 'Hapus')}
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+
       {/* 3. Live Operations Execution Console */}
       <section className="aurora-card rounded-2xl overflow-hidden">
         <div className="px-4 py-3 border-b border-[var(--border-subtle)] aurora-elevated flex items-center justify-between gap-2">
@@ -415,6 +505,51 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
           </table>
         </div>
       </section>
+      {/* Delete Server Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => !deleting && setDeleteTarget(null)}
+        >
+          <div
+            className="aurora-overlay rounded-2xl w-full max-w-sm p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div>
+              <h4 className="text-sm font-bold text-[var(--text-primary)]">
+                {L(`Remove server "${deleteTarget.id}"?`, `Hapus server "${deleteTarget.id}"?`)}
+              </h4>
+              <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                {deleteTarget.status === 'online'
+                  ? L(
+                      'This server is currently online. Its stored metrics and FinOps history will be removed — stop the agent on that host if you do not want it to reconnect automatically.',
+                      'Server ini sedang aktif. Riwayat metrik dan FinOps akan dihapus — hentikan agen di server tersebut jika tidak ingin otomatis terhubung kembali.'
+                    )
+                  : L(
+                      'This permanently removes the offline server and its stored metrics, FinOps snapshots, and alerts from the Hub.',
+                      'Tindakan ini akan menghapus permanen server offline beserta riwayat metrik, FinOps, dan peringatannya dari Hub.'
+                    )}
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+                className="px-3.5 py-2 rounded-xl text-xs aurora-elevated text-[var(--text-secondary)] cursor-pointer disabled:opacity-50"
+              >
+                {L('Cancel', 'Batal')}
+              </button>
+              <button
+                onClick={handleDeleteNode}
+                disabled={deleting}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-500 hover:bg-rose-400 text-white cursor-pointer disabled:opacity-50"
+              >
+                {deleting ? L('Removing...', 'Menghapus...') : L('Remove Server', 'Hapus Server')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

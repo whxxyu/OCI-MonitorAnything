@@ -29,3 +29,4 @@ services:
       FINOPS_INTERVAL_MIN: "${FINOPS_INTERVAL_MIN:-15}"
     volumes:
       - /etc/os-release:/host/etc/os-release:ro
+      - /etc/hostname:/host/etc/hostname:ro

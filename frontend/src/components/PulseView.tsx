@@ -1,4 +1,4 @@
-import React, { memo } from 'react'
+import React, { memo, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
@@ -10,8 +10,10 @@ import {
   Server,
   ShieldCheck,
   Terminal,
+  Trash2,
 } from 'lucide-react'
 import type { NavTab, OverviewNode, OverviewPayload } from '../types'
+import { api } from '../lib/api'
 import { calcFleetSpecs, fmtBitrate, fmtBytes, fmtMoney, fmtRelative, fmtUptime } from '../lib/format'
 import { shortCity, useI18n } from '../lib/i18n'
 import { AuroraWave, ProgressBar } from './Charts'
@@ -22,6 +24,8 @@ interface PulseViewProps {
   onNavigate: (tab: NavTab) => void
   onQuickDigest: () => void
   onAddNode?: () => void
+  onUpdated?: () => void
+  onNotify?: (msg: string) => void
   digestBusy: boolean
 }
 
@@ -33,8 +37,25 @@ const NODE_GRADIENTS: [string, string][] = [
 ]
 
 export const PulseView: React.FC<PulseViewProps> = memo(
-  ({ data, onOpenNode, onNavigate, onQuickDigest, onAddNode, digestBusy }) => {
+  ({ data, onOpenNode, onNavigate, onQuickDigest, onAddNode, onUpdated, onNotify, digestBusy }) => {
     const { lang, L } = useI18n()
+    const [deleteTarget, setDeleteTarget] = useState<OverviewNode | null>(null)
+    const [deleting, setDeleting] = useState(false)
+
+    const confirmDeleteNode = async () => {
+      if (!deleteTarget) return
+      setDeleting(true)
+      try {
+        await api.deleteNode(deleteTarget.id)
+        onNotify?.(L(`Removed server ${deleteTarget.id}.`, `Server ${deleteTarget.id} berhasil dihapus.`))
+        setDeleteTarget(null)
+        onUpdated?.()
+      } catch (err) {
+        onNotify?.(err instanceof Error ? err.message : L('Failed to remove server', 'Gagal menghapus server'))
+      } finally {
+        setDeleting(false)
+      }
+    }
     const { summary, nodes, probes, alerts, interconnect, recent_audit } = data
     const score = summary.health_score ?? 100
     const activeAlerts = alerts.filter((a) => a.status !== 'resolved')
@@ -305,6 +326,10 @@ export const PulseView: React.FC<PulseViewProps> = memo(
                   e.stopPropagation()
                   onOpenNode('services', nodes[0].id)
                 }}
+                onRemove={(e) => {
+                  e.stopPropagation()
+                  setDeleteTarget(nodes[0])
+                }}
               />
             </div>
             <div className="lg:col-span-4 aurora-card rounded-2xl p-5 flex flex-col justify-between gap-4">
@@ -344,6 +369,10 @@ export const PulseView: React.FC<PulseViewProps> = memo(
                 onLogs={(e) => {
                   e.stopPropagation()
                   onOpenNode('services', node.id)
+                }}
+                onRemove={(e) => {
+                  e.stopPropagation()
+                  setDeleteTarget(node)
                 }}
               />
             ))}
@@ -449,6 +478,47 @@ export const PulseView: React.FC<PulseViewProps> = memo(
             )}
           </div>
         </div>
+
+        {/* Delete Offline Server Confirmation Modal */}
+        {deleteTarget && (
+          <div
+            className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+            onClick={() => !deleting && setDeleteTarget(null)}
+          >
+            <div
+              className="aurora-overlay rounded-2xl w-full max-w-sm p-5 space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div>
+                <h4 className="text-sm font-bold text-[var(--text-primary)]">
+                  {L(`Remove server "${deleteTarget.id}"?`, `Hapus server "${deleteTarget.id}"?`)}
+                </h4>
+                <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                  {L(
+                    'This permanently removes the server and its stored metrics, FinOps snapshots, and alerts from the Hub.',
+                    'Tindakan ini akan menghapus permanen server beserta riwayat metrik, FinOps, dan peringatannya dari Hub.'
+                  )}
+                </p>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  onClick={() => setDeleteTarget(null)}
+                  disabled={deleting}
+                  className="px-3.5 py-2 rounded-xl text-xs aurora-elevated text-[var(--text-secondary)] cursor-pointer disabled:opacity-50"
+                >
+                  {L('Cancel', 'Batal')}
+                </button>
+                <button
+                  onClick={confirmDeleteNode}
+                  disabled={deleting}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-500 hover:bg-rose-400 text-white cursor-pointer disabled:opacity-50"
+                >
+                  {deleting ? L('Removing...', 'Menghapus...') : L('Remove Server', 'Hapus Server')}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     )
   }
@@ -459,7 +529,8 @@ const PulseNodeCard: React.FC<{
   idx: number
   onTelemetry: () => void
   onLogs: (e: React.MouseEvent) => void
-}> = ({ node, idx, onTelemetry, onLogs }) => {
+  onRemove?: (e: React.MouseEvent) => void
+}> = ({ node, idx, onTelemetry, onLogs, onRemove }) => {
   const { lang, L } = useI18n()
   const m = node.live?.metric
   const fo = node.finops
@@ -496,12 +567,23 @@ const PulseNodeCard: React.FC<{
             </p>
           </div>
 
-          <button
-            onClick={onLogs}
-            className="px-2.5 py-1.5 rounded-lg text-xs font-mono aurora-elevated text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
-          >
-            <Terminal className="h-3.5 w-3.5 text-sky-400" /> {L('Logs', 'Log')}
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!online && onRemove && (
+              <button
+                onClick={onRemove}
+                title={L('Remove offline server', 'Hapus server offline')}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-rose-500/12 border border-rose-500/30 text-rose-300 hover:bg-rose-500/20 inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> {L('Remove', 'Hapus')}
+              </button>
+            )}
+            <button
+              onClick={onLogs}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-mono aurora-elevated text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Terminal className="h-3.5 w-3.5 text-sky-400" /> {L('Logs', 'Log')}
+            </button>
+          </div>
         </div>
 
         <AuroraWave

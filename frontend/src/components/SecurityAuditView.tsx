@@ -1,16 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import QRCode from 'qrcode'
 import {
   ArrowRight,
   Bell,
   Check,
   CheckCircle2,
   ClipboardList,
+  Copy,
+  KeyRound,
   RefreshCw,
   Search,
   Shield,
   ShieldAlert,
+  ShieldCheck,
   Trash2,
   Users,
+  X,
 } from 'lucide-react'
 import type { AlertRecord, AuditRecord, OverviewNode } from '../types'
 import { api } from '../lib/api'
@@ -69,6 +74,95 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
   const [auditLoading, setAuditLoading] = useState(false)
   const [auditSearch, setAuditSearch] = useState('')
 
+  // 2FA (TOTP) state
+  const [twoFAEnabled, setTwoFAEnabled] = useState(false)
+  const [twoFADemo, setTwoFADemo] = useState(false)
+  const [twoFAModal, setTwoFAModal] = useState<'none' | 'setup' | 'disable'>('none')
+  const [twoFASecret, setTwoFASecret] = useState('')
+  const [twoFAQR, setTwoFAQR] = useState('')
+  const [twoFACode, setTwoFACode] = useState('')
+  const [twoFAPass, setTwoFAPass] = useState('')
+  const [twoFABusy, setTwoFABusy] = useState(false)
+  const [twoFAErr, setTwoFAErr] = useState('')
+  const [twoFAMsg, setTwoFAMsg] = useState('')
+  const [copiedSecret, setCopiedSecret] = useState(false)
+
+  const load2FA = async () => {
+    try {
+      const r = await api.twoFAStatus()
+      setTwoFAEnabled(Boolean(r.enabled))
+      setTwoFADemo(Boolean(r.demo_mode))
+    } catch {
+      // ignore
+    }
+  }
+
+  const start2FASetup = async () => {
+    setTwoFAErr('')
+    setTwoFAMsg('')
+    setTwoFACode('')
+    setTwoFABusy(true)
+    try {
+      const res = await api.twoFASetup()
+      setTwoFASecret(res.secret)
+      const dataUrl = await QRCode.toDataURL(res.otpauth_uri, {
+        width: 200,
+        margin: 2,
+        color: { dark: '#0b0f17', light: '#ffffff' },
+      })
+      setTwoFAQR(dataUrl)
+      setTwoFAModal('setup')
+    } catch (err) {
+      setTwoFAErr(err instanceof Error ? err.message : L('Failed to start 2FA setup', 'Gagal memulai pengaturan 2FA'))
+    } finally {
+      setTwoFABusy(false)
+    }
+  }
+
+  const confirm2FAEnable = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setTwoFAErr('')
+    setTwoFABusy(true)
+    try {
+      const res = await api.twoFAEnable(twoFACode.trim())
+      setTwoFAEnabled(Boolean(res.enabled))
+      setTwoFAMsg(res.message || L('2FA enabled successfully.', '2FA berhasil diaktifkan.'))
+      setTwoFAModal('none')
+      setTwoFACode('')
+      loadAudit()
+    } catch (err) {
+      setTwoFAErr(err instanceof Error ? err.message : L('Verification failed', 'Verifikasi gagal'))
+    } finally {
+      setTwoFABusy(false)
+    }
+  }
+
+  const confirm2FADisable = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setTwoFAErr('')
+    setTwoFABusy(true)
+    try {
+      const res = await api.twoFADisable(twoFAPass, twoFACode.trim())
+      setTwoFAEnabled(Boolean(res.enabled))
+      setTwoFAMsg(res.message || L('2FA disabled.', '2FA berhasil dinonaktifkan.'))
+      setTwoFAModal('none')
+      setTwoFAPass('')
+      setTwoFACode('')
+      loadAudit()
+    } catch (err) {
+      setTwoFAErr(err instanceof Error ? err.message : L('Failed to disable 2FA', 'Gagal menonaktifkan 2FA'))
+    } finally {
+      setTwoFABusy(false)
+    }
+  }
+
+  const copySecret = () => {
+    if (!twoFASecret) return
+    navigator.clipboard?.writeText(twoFASecret)
+    setCopiedSecret(true)
+    setTimeout(() => setCopiedSecret(false), 1600)
+  }
+
   const loadAudit = async () => {
     setAuditLoading(true)
     try {
@@ -83,6 +177,7 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
 
   useEffect(() => {
     loadAudit()
+    load2FA()
   }, [])
 
   const totalActiveSSH = nodes.reduce((acc, n) => acc + (n.live?.security?.active_ssh.length ?? 0), 0)
@@ -181,6 +276,63 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
           >
             {anyReboot ? L('REQUIRED', 'DIPERLUKAN') : L('CLEAN', 'AMAN')}
           </div>
+        </div>
+      </section>
+
+      {/* 1b. Two-Factor Authentication (TOTP 2FA) */}
+      <section className="aurora-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-sky-400" />
+              {L('Two-Factor Authentication (2FA)', 'Autentikasi Dua Faktor (2FA)')}
+            </h3>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono border ${
+                twoFAEnabled
+                  ? 'bg-sky-400/12 border-sky-400/30 text-sky-300'
+                  : 'bg-slate-500/10 border-slate-500/25 text-[var(--text-muted)]'
+              }`}
+            >
+              {twoFAEnabled ? L('ENABLED', 'AKTIF') : L('NOT ENABLED', 'BELUM AKTIF')}
+            </span>
+          </div>
+          <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+            {L(
+              'Protect web logins with a 6-digit TOTP code (Google Authenticator, Authy, Bitwarden, Apple Passwords). Lost your phone? Recover via CLI:',
+              'Lindungi login web dengan kode 6 digit TOTP (Google Authenticator, Authy, Bitwarden, Apple Passwords). HP hilang? Pulihkan via CLI:'
+            )}{' '}
+            <code className="font-mono text-[11px] text-[var(--text-secondary)]">oci-ma-hub --reset-2fa</code>
+          </p>
+          {twoFAMsg && (
+            <div className="text-xs font-mono text-sky-300 pt-1">{twoFAMsg}</div>
+          )}
+        </div>
+
+        <div className="shrink-0">
+          {twoFAEnabled ? (
+            <button
+              onClick={() => {
+                setTwoFAErr('')
+                setTwoFAPass('')
+                setTwoFACode('')
+                setTwoFAModal('disable')
+              }}
+              className="w-full sm:w-auto px-3.5 py-2 rounded-xl text-xs font-mono bg-rose-500/12 border border-rose-500/30 text-rose-300 hover:bg-rose-500/20 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />
+              {L('Disable 2FA', 'Nonaktifkan 2FA')}
+            </button>
+          ) : (
+            <button
+              onClick={start2FASetup}
+              disabled={twoFABusy}
+              className="w-full sm:w-auto px-4 py-2 rounded-xl text-xs aurora-btn-primary inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              {twoFABusy ? L('Generating...', 'Menyiapkan...') : L('Enable 2FA', 'Aktifkan 2FA')}
+            </button>
+          )}
         </div>
       </section>
 
@@ -518,6 +670,182 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
           </table>
         </div>
       </section>
+      {/* 2FA Setup Modal */}
+      {twoFAModal === 'setup' && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => !twoFABusy && setTwoFAModal('none')}
+        >
+          <form
+            onSubmit={confirm2FAEnable}
+            className="aurora-overlay rounded-2xl w-full max-w-md p-5 sm:p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h4 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 text-sky-400" />
+                  {L('Set Up Authenticator 2FA', 'Atur Autentikator 2FA')}
+                </h4>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  {L(
+                    'Scan the QR code with your authenticator app, then enter the 6-digit code to activate.',
+                    'Pindai kode QR dengan aplikasi autentikator, lalu masukkan kode 6 digit untuk mengaktifkan.'
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTwoFAModal('none')}
+                className="p-1.5 rounded-lg aurora-elevated text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {twoFAQR && (
+              <div className="flex justify-center py-1">
+                <div className="p-3 rounded-2xl bg-white shadow-lg">
+                  <img src={twoFAQR} alt="2FA QR Code" className="w-44 h-44 block" />
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <div className="text-[11px] font-mono text-[var(--text-muted)]">
+                {L('Or enter setup key manually:', 'Atau masukkan kunci setup manual:')}
+              </div>
+              <div className="flex items-center justify-between gap-2 aurora-elevated rounded-xl px-3 py-2">
+                <code className="text-xs font-mono text-sky-300 break-all select-all">{twoFASecret}</code>
+                <button
+                  type="button"
+                  onClick={copySecret}
+                  className="px-2 py-1 rounded-lg text-[11px] font-mono aurora-card text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  {copiedSecret ? <Check className="h-3 w-3 text-sky-400" /> : <Copy className="h-3 w-3" />}
+                  {copiedSecret ? L('Copied', 'Disalin') : L('Copy', 'Salin')}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[var(--text-secondary)] block">
+                {L('6-Digit Verification Code', 'Kode Verifikasi 6 Digit')}
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={twoFACode}
+                onChange={(e) => setTwoFACode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                placeholder="000000"
+                className="w-full px-4 py-2.5 rounded-xl text-center text-lg tracking-[0.4em] font-mono font-bold aurora-elevated text-[var(--text-primary)] focus:outline-none focus:border-cyan-500"
+                required
+              />
+            </div>
+
+            {twoFADemo && (
+              <div className="text-[11px] font-mono text-sky-300/90 bg-sky-500/10 border border-sky-400/25 rounded-xl px-3 py-2">
+                {L('Demo mode: enter any 6 digits to test the verification flow (not persisted).', 'Mode demo: masukkan 6 angka bebas untuk menguji alur verifikasi (tidak dikunci).')}
+              </div>
+            )}
+
+            {twoFAErr && (
+              <div className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
+                {twoFAErr}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setTwoFAModal('none')}
+                disabled={twoFABusy}
+                className="px-3.5 py-2 rounded-xl text-xs aurora-elevated text-[var(--text-secondary)] cursor-pointer"
+              >
+                {L('Cancel', 'Batal')}
+              </button>
+              <button
+                type="submit"
+                disabled={twoFABusy || twoFACode.length < 6}
+                className="px-4 py-2 rounded-xl text-xs aurora-btn-primary cursor-pointer disabled:opacity-50"
+              >
+                {twoFABusy ? L('Verifying...', 'Memverifikasi...') : L('Verify & Enable', 'Verifikasi & Aktifkan')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* 2FA Disable Modal */}
+      {twoFAModal === 'disable' && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => !twoFABusy && setTwoFAModal('none')}
+        >
+          <form
+            onSubmit={confirm2FADisable}
+            className="aurora-overlay rounded-2xl w-full max-w-sm p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div>
+              <h4 className="text-sm font-bold text-[var(--text-primary)]">
+                {L('Disable Two-Factor Authentication?', 'Nonaktifkan Autentikasi 2FA?')}
+              </h4>
+              <p className="text-xs text-[var(--text-secondary)] mt-1">
+                {L(
+                  'Confirm your current password and 6-digit authenticator code.',
+                  'Konfirmasi kata sandi saat ini dan kode autentikator 6 digit.'
+                )}
+              </p>
+            </div>
+            <div className="space-y-2.5">
+              <input
+                type="password"
+                value={twoFAPass}
+                onChange={(e) => setTwoFAPass(e.target.value)}
+                placeholder={L('Current password', 'Kata sandi saat ini')}
+                className="w-full px-3.5 py-2 rounded-xl text-xs font-mono aurora-elevated text-[var(--text-primary)] focus:outline-none focus:border-cyan-500"
+                required
+              />
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={twoFACode}
+                onChange={(e) => setTwoFACode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                placeholder={L('6-digit authenticator code', 'Kode autentikator 6 digit')}
+                className="w-full px-3.5 py-2 rounded-xl text-xs font-mono aurora-elevated text-[var(--text-primary)] focus:outline-none focus:border-cyan-500"
+                required
+              />
+            </div>
+            {twoFAErr && (
+              <div className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
+                {twoFAErr}
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setTwoFAModal('none')}
+                disabled={twoFABusy}
+                className="px-3.5 py-2 rounded-xl text-xs aurora-elevated text-[var(--text-secondary)] cursor-pointer"
+              >
+                {L('Cancel', 'Batal')}
+              </button>
+              <button
+                type="submit"
+                disabled={twoFABusy || !twoFAPass || twoFACode.length < 6}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-500 hover:bg-rose-400 text-white cursor-pointer disabled:opacity-50"
+              >
+                {twoFABusy ? L('Disabling...', 'Menonaktifkan...') : L('Disable 2FA', 'Nonaktifkan')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Clear Resolved Alerts Confirmation Modal */}
       {confirmClear && (
         <div

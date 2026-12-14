@@ -207,6 +207,37 @@ func (s *Store) DeleteSetting(key string) error {
 	return err
 }
 
+// DeleteNode permanently removes a node and its metrics, FinOps snapshots, alerts, and tier overrides.
+func (s *Store) DeleteNode(nodeID string) (bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.Exec(`DELETE FROM metrics WHERE node_id=?`, nodeID); err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(`DELETE FROM finops_snapshots WHERE node_id=?`, nodeID); err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(`DELETE FROM alerts WHERE node_id=?`, nodeID); err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(`DELETE FROM settings WHERE key=?`, "node_account_tier:"+nodeID); err != nil {
+		return false, err
+	}
+	res, err := tx.Exec(`DELETE FROM nodes WHERE id=?`, nodeID)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 func (s *Store) SeedDefaultProbes(defaults []protocol.ProbeConfig) error {
 	var count int
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM probes`).Scan(&count); err != nil {
