@@ -1,10 +1,14 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import {
   Activity,
+  Bell,
+  Check,
   ChevronRight,
   Cloud,
   Command,
+  Copy,
   Cpu,
+  ExternalLink,
   Eye,
   EyeOff,
   Globe,
@@ -18,7 +22,9 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   PlusCircle,
+  Settings,
   Shield,
+  Sparkles,
   Sun,
   Terminal,
   Wrench,
@@ -26,7 +32,7 @@ import {
 } from 'lucide-react'
 import type { AppConfigPublic, NavTab, OverviewPayload } from './types'
 import { api } from './lib/api'
-import { fmtMoney } from './lib/format'
+import { fmtMoney, fmtRelative } from './lib/format'
 import { I18nProvider, shortCity, useI18n } from './lib/i18n'
 import { PrivacyProvider, usePrivacy } from './lib/privacy'
 import { getNavGroups, getNavMeta } from './lib/nav'
@@ -36,6 +42,7 @@ import { PulseView } from './components/PulseView'
 
 const CommandPalette = lazy(() => import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })))
 const AddNodeModal = lazy(() => import('./components/AddNodeModal').then((m) => ({ default: m.AddNodeModal })))
+const ShareCardModal = lazy(() => import('./components/ShareCardModal').then((m) => ({ default: m.ShareCardModal })))
 const AppsEdgeView = lazy(() => import('./components/AppsEdgeView').then((m) => ({ default: m.AppsEdgeView })))
 const NetworkMeshView = lazy(() => import('./components/NetworkMeshView').then((m) => ({ default: m.NetworkMeshView })))
 const ComputeView = lazy(() => import('./components/ComputeView').then((m) => ({ default: m.ComputeView })))
@@ -44,6 +51,7 @@ const StorageView = lazy(() => import('./components/StorageView').then((m) => ({
 const FinOpsView = lazy(() => import('./components/FinOpsView').then((m) => ({ default: m.FinOpsView })))
 const RunbooksView = lazy(() => import('./components/RunbooksView').then((m) => ({ default: m.RunbooksView })))
 const SecurityAuditView = lazy(() => import('./components/SecurityAuditView').then((m) => ({ default: m.SecurityAuditView })))
+const SettingsView = lazy(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView })))
 
 function navIcon(id: NavTab, size = 'h-4 w-4'): React.ReactNode {
   switch (id) {
@@ -65,8 +73,20 @@ function navIcon(id: NavTab, size = 'h-4 w-4'): React.ReactNode {
       return <Wrench className={size} />
     case 'security':
       return <Shield className={size} />
+    case 'settings':
+      return <Settings className={size} />
   }
 }
+
+const ALERT_FAVICON_URI =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">' +
+      '<rect x="1" y="1" width="62" height="62" rx="15" fill="#080A0F" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.5"/>' +
+      '<circle cx="31.2" cy="32.8" r="17" stroke="#E2E8F0" stroke-width="6" stroke-dasharray="84 30"/>' +
+      '<circle cx="48" cy="16" r="11" fill="#F43F5E" stroke="#080A0F" stroke-width="3"/>' +
+    '</svg>'
+  )
 
 interface TelegramWebApp {
   initData?: string
@@ -132,6 +152,10 @@ const AppShell: React.FC<{
   )
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [addNodeOpen, setAddNodeOpen] = useState(false)
+  const [shareCardOpen, setShareCardOpen] = useState(false)
+  const [bellOpen, setBellOpen] = useState(false)
+  const [upgradeOpen, setUpgradeOpen] = useState(false)
+  const [copiedUpgrade, setCopiedUpgrade] = useState<'native' | 'docker' | null>(null)
 
   const [overview, setOverview] = useState<OverviewPayload | null>(null)
   const [sseLive, setSseLive] = useState(false)
@@ -144,6 +168,7 @@ const AppShell: React.FC<{
   )
 
   const sseRef = useRef<EventSource | null>(null)
+  const bellRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     const root = document.documentElement
@@ -166,13 +191,42 @@ const AppShell: React.FC<{
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setCmdOpen((v) => !v)
-      } else if (e.key === 'Escape' && drawerOpen) {
-        setDrawerOpen(false)
+      } else if (e.key === 'Escape') {
+        if (bellOpen) setBellOpen(false)
+        if (upgradeOpen) setUpgradeOpen(false)
+        if (drawerOpen) setDrawerOpen(false)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [drawerOpen])
+  }, [drawerOpen, bellOpen, upgradeOpen])
+
+  useEffect(() => {
+    if (!bellOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (bellRef.current && !bellRef.current.contains(e.target as Node)) {
+        setBellOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [bellOpen])
+
+  // Dynamic Tab Title & Alert Favicon Badge
+  const activeAlertsCount = overview?.summary.alerts_active ?? 0
+  const criticalAlertsCount = overview?.summary.alerts_critical ?? 0
+  const resolvedAppName = appConfig?.app_name || 'OCI-MonitorAnything'
+  useEffect(() => {
+    if (activeAlertsCount > 0) {
+      document.title = `(${activeAlertsCount}) ${criticalAlertsCount > 0 ? 'ALERT' : 'WARN'} · ${resolvedAppName}`
+    } else {
+      document.title = resolvedAppName
+    }
+    const svgIcon = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]')
+    if (svgIcon) {
+      svgIcon.href = activeAlertsCount > 0 ? ALERT_FAVICON_URI : '/favicon.svg'
+    }
+  }, [activeAlertsCount, criticalAlertsCount, resolvedAppName])
 
   const notify = (msg: string) => {
     setGlobalToast(msg)
@@ -537,16 +591,28 @@ const AppShell: React.FC<{
                 </div>
               </div>
               {appVersion && (
-                <div className="px-1 pt-0.5 flex items-center justify-between text-[10px] font-mono text-[var(--text-muted)]/85">
-                  <a
-                    href="https://github.com/whxxyu/OCI-MonitorAnything/releases"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="hover:text-sky-400 transition-colors truncate"
-                    title={L('Installed Hub version & build', 'Versi & build Hub terpasang')}
-                  >
-                    {appVersion}
-                  </a>
+                <div className="px-1 pt-0.5 flex items-center justify-between gap-1 text-[10px] font-mono text-[var(--text-muted)]/85">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <a
+                      href="https://github.com/whxxyu/OCI-MonitorAnything/releases"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="hover:text-sky-400 transition-colors truncate"
+                      title={L('Installed Hub version & build', 'Versi & build Hub terpasang')}
+                    >
+                      {appVersion}
+                    </a>
+                    {appConfig?.update_available && appConfig?.latest_version && (
+                      <button
+                        type="button"
+                        onClick={() => setUpgradeOpen(true)}
+                        className="px-1.5 py-0.2 rounded bg-sky-500/20 border border-sky-400/35 text-sky-300 hover:bg-sky-500/30 text-[9.5px] cursor-pointer shrink-0"
+                        title={L(`Update to v${appConfig.latest_version}`, `Perbarui ke v${appConfig.latest_version}`)}
+                      >
+                        ↑ v{appConfig.latest_version}
+                      </button>
+                    )}
+                  </div>
                   <span className="opacity-70 shrink-0">whxxyu</span>
                 </div>
               )}
@@ -568,7 +634,7 @@ const AppShell: React.FC<{
                     {appName}
                   </div>
                   <div className="text-[9.5px] font-mono text-cyan-400 uppercase tracking-wider">
-                    {L('4 Groups · 9 Modules', '4 Grup · 9 Modul')}
+                    {L('4 Groups · 10 Modules', '4 Grup · 10 Modul')}
                   </div>
                 </div>
               </div>
@@ -636,6 +702,18 @@ const AppShell: React.FC<{
                     >
                       {appVersion}
                     </a>
+                    {appConfig?.update_available && appConfig?.latest_version && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDrawerOpen(false)
+                          setUpgradeOpen(true)
+                        }}
+                        className="px-1.5 py-0.2 rounded bg-sky-500/20 border border-sky-400/35 text-sky-300 text-[9.5px] cursor-pointer"
+                      >
+                        ↑ v{appConfig.latest_version}
+                      </button>
+                    )}
                     <span>·</span>
                   </>
                 )}
@@ -708,6 +786,151 @@ const AppShell: React.FC<{
               <span>⌘K</span>
             </button>
 
+            <div className="relative" ref={bellRef}>
+              <button
+                onClick={() => setBellOpen((v) => !v)}
+                aria-label={L('Notifications', 'Notifikasi')}
+                aria-expanded={bellOpen}
+                title={
+                  activeAlerts > 0
+                    ? L(`${activeAlerts} active alert(s)`, `${activeAlerts} peringatan aktif`)
+                    : L('Notifications — all clear', 'Notifikasi — semua aman')
+                }
+                className={`relative h-8 w-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                  activeAlerts > 0
+                    ? 'bg-rose-500/15 border border-rose-500/35 text-rose-300 hover:bg-rose-500/20'
+                    : bellOpen
+                    ? 'bg-sky-500/15 border border-sky-400/35 text-sky-300'
+                    : 'ghost-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Bell className="h-3.5 w-3.5" />
+                {activeAlerts > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-mono font-bold flex items-center justify-center">
+                    {activeAlerts > 9 ? '9+' : activeAlerts}
+                  </span>
+                )}
+              </button>
+
+              {bellOpen && (
+                <div className="fixed sm:absolute right-3 sm:right-0 top-14 sm:top-10 w-[calc(100vw-24px)] sm:w-[340px] aurora-overlay rounded-2xl overflow-hidden z-50">
+                  <div className="px-3.5 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Bell className="h-3.5 w-3.5 text-sky-400" />
+                      <span className="text-xs font-semibold text-[var(--text-primary)]">
+                        {L('Notifications', 'Notifikasi')}
+                      </span>
+                      {activeAlerts > 0 && (
+                        <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-rose-500/20 text-rose-300">
+                          {activeAlerts}
+                        </span>
+                      )}
+                    </div>
+                    {(overview?.alerts?.some((a) => a.status === 'resolved') ?? false) && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const res = await api.clearResolvedAlerts()
+                            notify(res.message || L(`Cleared ${res.cleared} resolved alert(s).`, `${res.cleared} peringatan teratasi dibersihkan.`))
+                            await fetchOverview()
+                          } catch (err) {
+                            notify(err instanceof Error ? err.message : 'Error')
+                          }
+                        }}
+                        className="text-[10.5px] font-mono text-[var(--text-muted)] hover:text-sky-400 cursor-pointer"
+                      >
+                        {L('Clear resolved', 'Hapus teratasi')}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="max-h-72 overflow-y-auto divide-y divide-[var(--border-subtle)]">
+                    {!overview?.alerts?.length ? (
+                      <div className="py-8 px-4 text-center text-xs font-mono text-[var(--text-muted)]">
+                        {L('All clear — no recent alerts.', 'Semua aman — belum ada peringatan.')}
+                      </div>
+                    ) : (
+                      overview.alerts.slice(0, 8).map((a) => (
+                        <div key={a.id} className="px-3.5 py-2.5 flex items-start justify-between gap-2.5 hover-row">
+                          <div className="flex items-start gap-2 min-w-0">
+                            <span
+                              className={`h-2 w-2 rounded-full shrink-0 mt-1.5 ${
+                                a.status === 'resolved'
+                                  ? 'bg-sky-400/50'
+                                  : a.severity === 'critical'
+                                  ? 'bg-rose-500'
+                                  : 'bg-amber-400'
+                              }`}
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium text-[var(--text-primary)] leading-snug break-words">
+                                {a.title}
+                              </div>
+                              <div className="text-[10.5px] font-mono text-[var(--text-muted)] mt-0.5">
+                                {a.node_id || a.source} · {fmtRelative(a.updated_ts || a.ts)} ·{' '}
+                                <span
+                                  className={
+                                    a.status === 'active'
+                                      ? 'text-rose-400'
+                                      : a.status === 'acknowledged'
+                                      ? 'text-amber-300'
+                                      : 'text-sky-400'
+                                  }
+                                >
+                                  {a.status}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                          {a.status === 'active' && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const res = await api.ackAlert(a.id)
+                                  notify(res.message || L('Alert acknowledged.', 'Peringatan dikonfirmasi.'))
+                                  await fetchOverview()
+                                } catch (err) {
+                                  notify(err instanceof Error ? err.message : 'Error')
+                                }
+                              }}
+                              className="px-2 py-1 rounded-lg text-[10px] font-mono bg-sky-500/12 border border-sky-400/30 text-sky-300 hover:bg-sky-500/20 shrink-0 cursor-pointer"
+                            >
+                              Ack
+                            </button>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="px-3.5 py-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] font-mono">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBellOpen(false)
+                        navigate('security')
+                      }}
+                      className="text-sky-400 hover:text-sky-300 cursor-pointer"
+                    >
+                      {L('All Alerts & Audit →', 'Semua Alert & Audit →')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBellOpen(false)
+                        navigate('settings')
+                      }}
+                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      {L('Thresholds', 'Ambang')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               onClick={togglePrivacy}
               aria-pressed={masked}
@@ -766,9 +989,12 @@ const AppShell: React.FC<{
           ) : tab === 'pulse' ? (
             <PulseView
               data={overview}
+              demoMode={Boolean(appConfig?.demo_mode)}
+              telegramConfigured={tgConfigured}
               onOpenNode={(target, id) => openNodeModule(target, id)}
               onNavigate={navigate}
               onQuickDigest={() => handleRunGlobalAction('digest')}
+              onShareCard={() => setShareCardOpen(true)}
               onAddNode={() => setAddNodeOpen(true)}
               onUpdated={fetchOverview}
               onNotify={notify}
@@ -843,6 +1069,15 @@ const AppShell: React.FC<{
                   onNotify={notify}
                   onOpenUnitLogs={(nodeId, unit) => openNodeModule('services', nodeId, unit)}
                 />
+              ) : tab === 'settings' ? (
+                <SettingsView
+                  appConfig={appConfig}
+                  onRefreshConfig={onRefreshConfig}
+                  onUpdated={fetchOverview}
+                  onNavigate={navigate}
+                  onNotify={notify}
+                  onOpenUpgrade={() => setUpgradeOpen(true)}
+                />
               ) : (
                 <SecurityAuditView
                   nodes={overview.nodes}
@@ -870,6 +1105,16 @@ const AppShell: React.FC<{
               >
                 {appVersion}
               </a>
+            )}
+            {appConfig?.update_available && appConfig?.latest_version && (
+              <button
+                type="button"
+                onClick={() => setUpgradeOpen(true)}
+                className="px-2 py-0.5 rounded bg-sky-500/18 border border-sky-400/35 text-sky-300 hover:bg-sky-500/28 text-[10px] inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <Sparkles className="h-3 w-3" />
+                {L(`Update v${appConfig.latest_version}`, `Tersedia v${appConfig.latest_version}`)}
+              </button>
             )}
             <span>·</span>
             <span>{L('Oracle Cloud Control Plane', 'Panel Kontrol Oracle Cloud')}</span>
@@ -972,6 +1217,119 @@ const AppShell: React.FC<{
             }
           />
         </Suspense>
+      )}
+      {shareCardOpen && overview && (
+        <Suspense fallback={null}>
+          <ShareCardModal
+            open={shareCardOpen}
+            data={overview}
+            appName={appName}
+            appVersion={appVersion}
+            onClose={() => setShareCardOpen(false)}
+            onNotify={notify}
+          />
+        </Suspense>
+      )}
+
+      {upgradeOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setUpgradeOpen(false)}
+        >
+          <div
+            className="aurora-overlay rounded-2xl w-full max-w-lg p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="h-8 w-8 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400">
+                  <Sparkles className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                    {L(
+                      `Update Available: v${appConfig?.latest_version || ''}`,
+                      `Pembaruan Tersedia: v${appConfig?.latest_version || ''}`
+                    )}
+                  </h3>
+                  <p className="text-[11px] font-mono text-[var(--text-muted)]">
+                    {L('Installed:', 'Terpasang:')} {appVersion}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setUpgradeOpen(false)}
+                className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="aurora-elevated rounded-xl p-3 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-mono">
+                  <span className="text-[var(--text-secondary)]">Native (systemd)</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(
+                        'curl -fsSL https://raw.githubusercontent.com/whxxyu/OCI-MonitorAnything/main/scripts/install.sh | sudo bash -s -- --upgrade'
+                      )
+                      setCopiedUpgrade('native')
+                      setTimeout(() => setCopiedUpgrade(null), 1600)
+                    }}
+                    className="text-sky-400 hover:text-sky-300 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedUpgrade === 'native' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    {copiedUpgrade === 'native' ? L('Copied', 'Tersalin') : L('Copy', 'Salin')}
+                  </button>
+                </div>
+                <pre className="text-[11px] font-mono text-slate-300 bg-[#050710] rounded-lg p-2.5 overflow-x-auto">
+                  curl -fsSL https://raw.githubusercontent.com/whxxyu/OCI-MonitorAnything/main/scripts/install.sh | sudo bash -s -- --upgrade
+                </pre>
+              </div>
+
+              <div className="aurora-elevated rounded-xl p-3 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-mono">
+                  <span className="text-[var(--text-secondary)]">Docker Compose</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText('docker compose pull && docker compose up -d')
+                      setCopiedUpgrade('docker')
+                      setTimeout(() => setCopiedUpgrade(null), 1600)
+                    }}
+                    className="text-sky-400 hover:text-sky-300 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedUpgrade === 'docker' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    {copiedUpgrade === 'docker' ? L('Copied', 'Tersalin') : L('Copy', 'Salin')}
+                  </button>
+                </div>
+                <pre className="text-[11px] font-mono text-slate-300 bg-[#050710] rounded-lg p-2.5 overflow-x-auto">
+                  docker compose pull && docker compose up -d
+                </pre>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <a
+                href={appConfig?.release_url || 'https://github.com/whxxyu/OCI-MonitorAnything/releases'}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs font-mono text-sky-400 hover:text-sky-300 inline-flex items-center gap-1"
+              >
+                {L('View Release Notes', 'Lihat Catatan Rilis')} <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+              <button
+                type="button"
+                onClick={() => setUpgradeOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs aurora-elevated text-[var(--text-primary)] cursor-pointer"
+              >
+                {L('Close', 'Tutup')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

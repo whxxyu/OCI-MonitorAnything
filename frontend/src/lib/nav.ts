@@ -142,6 +142,17 @@ export function getNavGroups(lang: Lang): NavGroupDef[] {
             'Peringatan sistem, keamanan SSH & Fail2ban, serta riwayat audit operator'
           ),
         },
+        {
+          id: 'settings',
+          group: 'operations',
+          groupLabel: L('Operations', 'Operasional'),
+          label: L('Settings', 'Pengaturan'),
+          shortLabel: L('Settings', 'Pengaturan'),
+          subtitle: L(
+            'Branding, password, alert thresholds, PWA push notifications, backups & diagnostics',
+            'Branding, kata sandi, ambang peringatan, notifikasi push PWA, backup & diagnostik'
+          ),
+        },
       ],
     },
   ]

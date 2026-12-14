@@ -368,4 +368,7 @@ type AppConfigPublic struct {
 	DemoMode           bool   `json:"demo_mode"`
 	Version            string `json:"version"`
 	Commit             string `json:"commit,omitempty"`
+	LatestVersion      string `json:"latest_version,omitempty"`
+	UpdateAvailable    bool   `json:"update_available,omitempty"`
+	ReleaseURL         string `json:"release_url,omitempty"`
 }

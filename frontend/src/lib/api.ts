@@ -5,6 +5,7 @@ import type {
   BudgetItem,
   DiskDirEntry,
   FinOpsSnapshot,
+  HubSettingsPayload,
   MetricSample,
   OverviewPayload,
   ProbeView,
@@ -147,11 +148,95 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ tier }) }
     ),
 
-  updateSettings: (payload: { daily_digest_hour?: number; daily_digest_enabled?: boolean }) =>
-    req<{ ok: boolean; daily_digest_hour: number; daily_digest_enabled: boolean; simulated?: boolean; message?: string }>('/api/settings', {
+  settings: () => req<HubSettingsPayload>('/api/settings'),
+
+  updateSettings: (payload: {
+    app_name?: string
+    lang?: 'en' | 'id'
+    timezone?: string
+    daily_digest_hour?: number
+    daily_digest_enabled?: boolean
+    alert_ram_warn?: number
+    alert_ram_crit?: number
+    alert_disk_warn?: number
+    alert_disk_crit?: number
+    alert_ssl_days?: number
+  }) =>
+    req<
+      HubSettingsPayload & {
+        ok: boolean
+        simulated?: boolean
+        message?: string
+      }
+    >('/api/settings', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  changePassword: (payload: { current_password: string; new_password: string; totp_code?: string }) =>
+    req<{ ok: boolean; simulated?: boolean; message?: string }>('/api/auth/password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  systemUpdate: (refresh = false) =>
+    req<{
+      current_version: string
+      commit?: string
+      latest_version?: string
+      update_available?: boolean
+      release_url?: string
+      check_disabled?: boolean
+    }>(`/api/system/update${refresh ? '?refresh=1' : ''}`),
+
+  systemDiagnostic: () =>
+    req<{
+      sanitized: boolean
+      generated_at: string
+      hub_version: string
+      go_version: string
+      os_arch: string
+      uptime_sec: number
+      report: string
+    }>('/api/system/diagnostic'),
+
+  systemImport: (payload: unknown) =>
+    req<{
+      ok: boolean
+      simulated?: boolean
+      imported_probes: number
+      rejected_probes: number
+      message?: string
+    }>('/api/system/import', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  pushVapidKey: () =>
+    req<{ enabled: boolean; demo_mode?: boolean; public_key: string; subscriptions: number }>(
+      '/api/push/vapid-key'
+    ),
+
+  pushSubscribe: (payload: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
+    req<{ ok: boolean; simulated?: boolean; subscriptions?: number; message?: string }>(
+      '/api/push/subscribe',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  pushUnsubscribe: (endpoint: string) =>
+    req<{ ok: boolean; simulated?: boolean; subscriptions?: number }>('/api/push/unsubscribe', {
+      method: 'POST',
+      body: JSON.stringify({ endpoint }),
+    }),
+
+  pushTest: () =>
+    req<{ ok: boolean; simulated?: boolean; sent?: number; failed?: number; message?: string }>(
+      '/api/push/test',
+      { method: 'POST' }
+    ),
 
   agentCommand: () =>
     req<{ hub_ws_url: string; command: string; demo_mode: boolean }>('/api/ops/agent-command'),

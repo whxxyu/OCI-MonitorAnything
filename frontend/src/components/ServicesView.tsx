@@ -1,9 +1,12 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
+  ArrowDownToLine,
   Box,
   CheckCircle2,
+  Clock,
   Copy,
+  Download,
   FileText,
   Play,
   RefreshCw,
@@ -11,6 +14,7 @@ import {
   Search,
   Server,
   Terminal,
+  WrapText,
   X,
   XCircle,
 } from 'lucide-react'
@@ -54,11 +58,15 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
   const [logLoading, setLogLoading] = useState(false)
   const [logError, setLogError] = useState('')
   const [autoTail, setAutoTail] = useState(false)
+  const [showTimestamps, setShowTimestamps] = useState(true)
+  const [wrapLines, setWrapLines] = useState(true)
+  const [autoScroll, setAutoScroll] = useState(true)
   const [copied, setCopied] = useState(false)
   const [confirmSvc, setConfirmSvc] = useState<ServiceInfo | null>(null)
   const [confirmContainer, setConfirmContainer] = useState<ContainerInfo | null>(null)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ ok: boolean; msg: string } | null>(null)
+  const logBoxRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     if (initialUnit) {
@@ -212,6 +220,49 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
     if (logLevel === 'error') return l.includes('error') || l.includes('failed') || l.includes('crit') || l.includes('fatal')
     return l.includes('warn') || l.includes('error') || l.includes('failed')
   })
+
+  useEffect(() => {
+    if (autoScroll && logBoxRef.current) {
+      logBoxRef.current.scrollTop = logBoxRef.current.scrollHeight
+    }
+  }, [visibleLogs.length, autoScroll, activeTarget])
+
+  const stripTimestamp = (line: string): string => {
+    if (showTimestamps) return line
+    return line
+      .replace(/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s+/, '')
+      .replace(/^[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+/, '')
+  }
+
+  const renderHighlighted = (text: string): React.ReactNode => {
+    const q = logSearch.trim()
+    if (!q) return text
+    const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const re = new RegExp(`(${escaped})`, 'gi')
+    const parts = text.split(re)
+    if (parts.length <= 1) return text
+    return parts.map((part, idx) =>
+      idx % 2 === 1 ? (
+        <mark key={idx} className="bg-amber-400/30 text-amber-100 rounded px-0.5">
+          {part}
+        </mark>
+      ) : (
+        part
+      )
+    )
+  }
+
+  const downloadLogs = () => {
+    const content = visibleLogs.map(stripTimestamp).join('\n')
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    const safeTarget = (activeTarget || 'logs').replace(/[^a-zA-Z0-9._-]+/g, '_')
+    a.href = url
+    a.download = `${activeId || 'node'}-${safeTarget}.log`
+    a.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 
   const tabOptions = nodes.map((n) => ({
     id: n.id,
@@ -592,6 +643,42 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
               </button>
 
               <button
+                onClick={() => setShowTimestamps((v) => !v)}
+                title={showTimestamps ? L('Hide timestamps', 'Sembunyikan waktu') : L('Show timestamps', 'Tampilkan waktu')}
+                className={`p-1.5 rounded-lg border cursor-pointer ${
+                  showTimestamps
+                    ? 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-sky-400'
+                    : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]'
+                }`}
+              >
+                <Clock className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                onClick={() => setWrapLines((v) => !v)}
+                title={wrapLines ? L('Disable line wrap', 'Matikan bungkus baris') : L('Wrap long lines', 'Bungkus baris panjang')}
+                className={`p-1.5 rounded-lg border cursor-pointer ${
+                  wrapLines
+                    ? 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-sky-400'
+                    : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]'
+                }`}
+              >
+                <WrapText className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                onClick={() => setAutoScroll((v) => !v)}
+                title={autoScroll ? L('Auto-scroll ON', 'Gulir otomatis AKTIF') : L('Auto-scroll OFF', 'Gulir otomatis MATI')}
+                className={`p-1.5 rounded-lg border cursor-pointer ${
+                  autoScroll
+                    ? 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-sky-400'
+                    : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]'
+                }`}
+              >
+                <ArrowDownToLine className="h-3.5 w-3.5" />
+              </button>
+
+              <button
                 onClick={() => fetchLogs()}
                 className="p-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-cyan-400 cursor-pointer"
                 title={L('Reload logs', 'Muat ulang log')}
@@ -600,8 +687,17 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
               </button>
 
               <button
+                onClick={downloadLogs}
+                disabled={visibleLogs.length === 0}
+                title={L('Download .log file', 'Unduh file .log')}
+                className="p-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-sky-400 disabled:opacity-40 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+              </button>
+
+              <button
                 onClick={() => {
-                  navigator.clipboard?.writeText(logLines.join('\n'))
+                  navigator.clipboard?.writeText(visibleLogs.map(stripTimestamp).join('\n'))
                   setCopied(true)
                   setTimeout(() => setCopied(false), 1400)
                 }}
@@ -612,7 +708,10 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
             </div>
           </div>
 
-          <div className="bg-[#050710] text-slate-300 font-mono text-[11px] leading-relaxed p-4 h-[460px] overflow-auto">
+          <div
+            ref={logBoxRef}
+            className="bg-[#050710] text-slate-300 font-mono text-[11px] leading-relaxed p-4 h-[460px] overflow-auto"
+          >
             {logError ? (
               <div className="text-rose-400">{logError}</div>
             ) : visibleLogs.length === 0 ? (
@@ -637,9 +736,13 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                     : l.includes('warn')
                     ? 'text-amber-300'
                     : 'text-slate-300'
+                const formatted = stripTimestamp(line)
                 return (
-                  <div key={i} className={`whitespace-pre-wrap break-all hover:bg-white/5 px-1 rounded ${tone}`}>
-                    {line}
+                  <div
+                    key={i}
+                    className={`${wrapLines ? 'whitespace-pre-wrap break-all' : 'whitespace-pre'} hover:bg-white/5 px-1 rounded ${tone}`}
+                  >
+                    {renderHighlighted(formatted)}
                   </div>
                 )
               })

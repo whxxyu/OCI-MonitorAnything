@@ -3,6 +3,7 @@ package alert
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -12,26 +13,150 @@ import (
 	"oci-monitor-anything/internal/telegram"
 )
 
+// Thresholds holds configurable alert trigger levels (persisted in SQLite settings).
+type Thresholds struct {
+	RAMWarn  float64 `json:"alert_ram_warn"`
+	RAMCrit  float64 `json:"alert_ram_crit"`
+	DiskWarn float64 `json:"alert_disk_warn"`
+	DiskCrit float64 `json:"alert_disk_crit"`
+	SSLDays  int     `json:"alert_ssl_days"`
+}
+
+func DefaultThresholds() Thresholds {
+	return Thresholds{
+		RAMWarn:  90,
+		RAMCrit:  95,
+		DiskWarn: 85,
+		DiskCrit: 93,
+		SSLDays:  14,
+	}
+}
+
+func NormalizeThresholds(t Thresholds) Thresholds {
+	def := DefaultThresholds()
+	if t.RAMWarn <= 0 {
+		t.RAMWarn = def.RAMWarn
+	}
+	if t.RAMCrit <= 0 {
+		t.RAMCrit = def.RAMCrit
+	}
+	if t.DiskWarn <= 0 {
+		t.DiskWarn = def.DiskWarn
+	}
+	if t.DiskCrit <= 0 {
+		t.DiskCrit = def.DiskCrit
+	}
+	if t.SSLDays <= 0 {
+		t.SSLDays = def.SSLDays
+	}
+	if t.RAMWarn < 50 {
+		t.RAMWarn = 50
+	} else if t.RAMWarn > 95 {
+		t.RAMWarn = 95
+	}
+	if t.RAMCrit < t.RAMWarn+2 {
+		t.RAMCrit = t.RAMWarn + 2
+	}
+	if t.RAMCrit > 99 {
+		t.RAMCrit = 99
+	}
+	if t.DiskWarn < 50 {
+		t.DiskWarn = 50
+	} else if t.DiskWarn > 95 {
+		t.DiskWarn = 95
+	}
+	if t.DiskCrit < t.DiskWarn+2 {
+		t.DiskCrit = t.DiskWarn + 2
+	}
+	if t.DiskCrit > 99 {
+		t.DiskCrit = 99
+	}
+	if t.SSLDays < 3 {
+		t.SSLDays = 3
+	} else if t.SSLDays > 60 {
+		t.SSLDays = 60
+	}
+	return t
+}
+
 type Engine struct {
 	store     *store.Store
 	tg        *telegram.Client
 	tgEnabled bool
 
 	mu               sync.Mutex
+	thresholds       Thresholds
+	onPushAlert      func(title, body, severity, nodeID string)
 	svcDownSince     map[string]time.Time
 	dockerWasRunning map[string]bool
 	dockerDownSince  map[string]time.Time
 }
 
 func NewEngine(st *store.Store, tgClient *telegram.Client, tgEnabled bool) *Engine {
-	return &Engine{
+	e := &Engine{
 		store:            st,
 		tg:               tgClient,
 		tgEnabled:        tgEnabled && tgClient != nil && tgClient.Configured(),
+		thresholds:       DefaultThresholds(),
 		svcDownSince:     make(map[string]time.Time),
 		dockerWasRunning: make(map[string]bool),
 		dockerDownSince:  make(map[string]time.Time),
 	}
+	e.LoadThresholdsFromStore()
+	return e
+}
+
+func (e *Engine) Thresholds() Thresholds {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.thresholds
+}
+
+func (e *Engine) SetThresholds(t Thresholds) Thresholds {
+	norm := NormalizeThresholds(t)
+	e.mu.Lock()
+	e.thresholds = norm
+	e.mu.Unlock()
+	return norm
+}
+
+func (e *Engine) LoadThresholdsFromStore() Thresholds {
+	t := DefaultThresholds()
+	if e.store != nil {
+		if v, ok := e.store.GetSetting("alert_ram_warn"); ok {
+			if f, err := strconv.ParseFloat(v, 64); err == nil {
+				t.RAMWarn = f
+			}
+		}
+		if v, ok := e.store.GetSetting("alert_ram_crit"); ok {
+			if f, err := strconv.ParseFloat(v, 64); err == nil {
+				t.RAMCrit = f
+			}
+		}
+		if v, ok := e.store.GetSetting("alert_disk_warn"); ok {
+			if f, err := strconv.ParseFloat(v, 64); err == nil {
+				t.DiskWarn = f
+			}
+		}
+		if v, ok := e.store.GetSetting("alert_disk_crit"); ok {
+			if f, err := strconv.ParseFloat(v, 64); err == nil {
+				t.DiskCrit = f
+			}
+		}
+		if v, ok := e.store.GetSetting("alert_ssl_days"); ok {
+			if n, err := strconv.Atoi(v); err == nil {
+				t.SSLDays = n
+			}
+		}
+	}
+	return e.SetThresholds(t)
+}
+
+// SetPushHook attaches an optional asynchronous callback (e.g., Web Push) fired on new critical/warning alerts.
+func (e *Engine) SetPushHook(fn func(title, body, severity, nodeID string)) {
+	e.mu.Lock()
+	e.onPushAlert = fn
+	e.mu.Unlock()
 }
 
 func (e *Engine) TelegramConfigured() bool {
@@ -68,11 +193,19 @@ func (e *Engine) triggerWithAction(ruleKey, severity, nodeID, source, title, det
 	if err != nil || rec == nil {
 		return
 	}
-	if isNew && e.tgEnabled && (severity == "critical" || severity == "warning") {
-		card := telegram.FormatAlertCard(*rec, "", "")
-		kb := telegram.AlertKeyboard(rec.ID, false, restartUnit)
-		if msgID, err := e.sendTelegramHTMLWithID(card, kb); err == nil {
-			_ = e.store.MarkAlertNotified(rec.ID, msgID)
+	if isNew && (severity == "critical" || severity == "warning") {
+		if e.tgEnabled {
+			card := telegram.FormatAlertCard(*rec, "", "")
+			kb := telegram.AlertKeyboard(rec.ID, false, restartUnit)
+			if msgID, err := e.sendTelegramHTMLWithID(card, kb); err == nil {
+				_ = e.store.MarkAlertNotified(rec.ID, msgID)
+			}
+		}
+		e.mu.Lock()
+		pushFn := e.onPushAlert
+		e.mu.Unlock()
+		if pushFn != nil {
+			go pushFn(title, detail, severity, nodeID)
 		}
 	}
 }
@@ -97,27 +230,28 @@ func (e *Engine) resolve(ruleKey, title, nodeID string) {
 func (e *Engine) EvaluateTelemetry(nodeID string, m protocol.MetricSample, services []protocol.ServiceInfo) {
 	e.resolve("node_offline:"+nodeID, telegram.L("Node offline: ", "Server terputus: ")+nodeID, nodeID)
 
-	if m.RAMPct >= 95 {
+	th := e.Thresholds()
+	if m.RAMPct >= th.RAMCrit {
 		e.trigger("ram_high:"+nodeID, "critical", nodeID, "memory",
 			fmt.Sprintf(telegram.L("Critical RAM usage on %s (%.1f%%)", "Penggunaan RAM kritis pada %s (%.1f%%)"), nodeID, m.RAMPct),
 			fmt.Sprintf(telegram.L("Memory at %.1f%% (available %.1f GiB)", "Memori terpakai %.1f%% (tersedia %.1f GiB)"), m.RAMPct, float64(m.RAMAvail)/1073741824.0))
-	} else if m.RAMPct >= 90 {
+	} else if m.RAMPct >= th.RAMWarn {
 		e.trigger("ram_high:"+nodeID, "warning", nodeID, "memory",
 			fmt.Sprintf(telegram.L("High RAM usage on %s (%.1f%%)", "Penggunaan RAM tinggi pada %s (%.1f%%)"), nodeID, m.RAMPct),
 			fmt.Sprintf(telegram.L("Memory at %.1f%% (available %.1f GiB)", "Memori terpakai %.1f%% (tersedia %.1f GiB)"), m.RAMPct, float64(m.RAMAvail)/1073741824.0))
-	} else if m.RAMPct < 85 {
+	} else if m.RAMPct < th.RAMWarn-5 {
 		e.resolve("ram_high:"+nodeID, telegram.L("High RAM usage on ", "Penggunaan RAM tinggi pada ")+nodeID, nodeID)
 	}
 
-	if m.DiskUsedPct >= 93 {
+	if m.DiskUsedPct >= th.DiskCrit {
 		e.trigger("disk_high:"+nodeID, "critical", nodeID, "storage",
 			fmt.Sprintf(telegram.L("Critical disk usage on %s (%.1f%%)", "Kapasitas disk kritis pada %s (%.1f%%)"), nodeID, m.DiskUsedPct),
 			fmt.Sprintf(telegram.L("Root filesystem / is %.1f%% full", "Kapasitas partisi utama / telah mencapai %.1f%%"), m.DiskUsedPct))
-	} else if m.DiskUsedPct >= 85 {
+	} else if m.DiskUsedPct >= th.DiskWarn {
 		e.trigger("disk_high:"+nodeID, "warning", nodeID, "storage",
 			fmt.Sprintf(telegram.L("High disk usage on %s (%.1f%%)", "Kapasitas disk hampir penuh pada %s (%.1f%%)"), nodeID, m.DiskUsedPct),
 			fmt.Sprintf(telegram.L("Root filesystem / is %.1f%% full", "Kapasitas partisi utama / telah mencapai %.1f%%"), m.DiskUsedPct))
-	} else if m.DiskUsedPct < 82 {
+	} else if m.DiskUsedPct < th.DiskWarn-3 {
 		e.resolve("disk_high:"+nodeID, telegram.L("High disk usage on ", "Kapasitas disk hampir penuh pada ")+nodeID, nodeID)
 	}
 
@@ -287,12 +421,18 @@ func (e *Engine) EvaluateProbes(views []protocol.ProbeView) {
 
 		sslKey := fmt.Sprintf("ssl_exp:%d", v.ID)
 		if v.Latest.SSLDaysLeft != nil {
+			th := e.Thresholds()
+			sslWarnDays := th.SSLDays
+			sslCritDays := 5
+			if sslWarnDays <= 5 {
+				sslCritDays = sslWarnDays
+			}
 			days := *v.Latest.SSLDaysLeft
-			if days <= 5 {
+			if days <= sslCritDays {
 				e.trigger(sslKey, "critical", v.NodeHint, "tls",
 					fmt.Sprintf(telegram.L("TLS certificate expires in %d days: %s", "Sertifikat TLS berakhir dalam %d hari: %s"), days, v.Name),
 					fmt.Sprintf(telegram.L("Certificate for %s (issuer: %s) expires in %d days", "Sertifikat %s (penerbit: %s) berakhir dalam %d hari"), v.URL, v.Latest.SSLIssuer, days))
-			} else if days <= 14 {
+			} else if days <= sslWarnDays {
 				e.trigger(sslKey, "warning", v.NodeHint, "tls",
 					fmt.Sprintf(telegram.L("TLS certificate renewing soon (%d days): %s", "Sertifikat TLS perlu diperbarui (%d hari): %s"), days, v.Name),
 					fmt.Sprintf(telegram.L("Certificate for %s (issuer: %s) expires in %d days", "Sertifikat %s (penerbit: %s) berakhir dalam %d hari"), v.URL, v.Latest.SSLIssuer, days))

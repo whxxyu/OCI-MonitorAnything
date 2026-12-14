@@ -8,6 +8,7 @@ import {
   Plus,
   Send,
   Server,
+  Share2,
   ShieldCheck,
   Terminal,
   Trash2,
@@ -18,12 +19,16 @@ import { calcFleetSpecs, fmtBitrate, fmtBytes, fmtMoney, fmtRelative, fmtUptime 
 import { shortCity, useI18n } from '../lib/i18n'
 import { usePrivacy } from '../lib/privacy'
 import { AuroraWave, ProgressBar } from './Charts'
+import { OnboardingCard } from './OnboardingCard'
 
 interface PulseViewProps {
   data: OverviewPayload
+  demoMode?: boolean
+  telegramConfigured?: boolean
   onOpenNode: (target: 'compute' | 'services' | 'storage', nodeId: string) => void
   onNavigate: (tab: NavTab) => void
   onQuickDigest: () => void
+  onShareCard?: () => void
   onAddNode?: () => void
   onUpdated?: () => void
   onNotify?: (msg: string) => void
@@ -38,7 +43,19 @@ const NODE_GRADIENTS: [string, string][] = [
 ]
 
 export const PulseView: React.FC<PulseViewProps> = memo(
-  ({ data, onOpenNode, onNavigate, onQuickDigest, onAddNode, onUpdated, onNotify, digestBusy }) => {
+  ({
+    data,
+    demoMode,
+    telegramConfigured,
+    onOpenNode,
+    onNavigate,
+    onQuickDigest,
+    onShareCard,
+    onAddNode,
+    onUpdated,
+    onNotify,
+    digestBusy,
+  }) => {
     const { lang, L } = useI18n()
     const { maskTarget } = usePrivacy()
     const [deleteTarget, setDeleteTarget] = useState<OverviewNode | null>(null)
@@ -100,6 +117,15 @@ export const PulseView: React.FC<PulseViewProps> = memo(
 
     return (
       <div className="space-y-6">
+        {/* Guided Onboarding Checklist (only shown for incomplete non-demo setups) */}
+        <OnboardingCard
+          data={data}
+          demoMode={demoMode}
+          telegramConfigured={telegramConfigured}
+          onNavigate={onNavigate}
+          onAddNode={onAddNode}
+        />
+
         {/* Alert Banner (only if active incidents exist) */}
         {activeAlerts.length > 0 && (
           <div
@@ -283,16 +309,28 @@ export const PulseView: React.FC<PulseViewProps> = memo(
                 </button>
               </div>
 
-              <button
-                onClick={onQuickDigest}
-                disabled={digestBusy}
-                className="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-xl text-xs aurora-btn-primary inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-              >
-                <Send className="h-3.5 w-3.5" />
-                {digestBusy
-                  ? L('Sending...', 'Mengirim...')
-                  : L('Telegram Report', 'Laporan Telegram')}
-              </button>
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                {onShareCard && (
+                  <button
+                    onClick={onShareCard}
+                    title={L('Export Privacy-Safe HD Status Card (PNG)', 'Buat Kartu Status HD Bebas IP/OCID (PNG)')}
+                    className="px-3 py-2.5 sm:py-2 rounded-xl text-xs font-mono aurora-elevated hover:border-sky-400/35 text-[var(--text-secondary)] hover:text-sky-300 inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Share2 className="h-3.5 w-3.5 text-sky-400" />
+                    <span>{L('Share Card', 'Bagikan')}</span>
+                  </button>
+                )}
+                <button
+                  onClick={onQuickDigest}
+                  disabled={digestBusy}
+                  className="flex-1 sm:flex-none px-4 py-2.5 sm:py-2 rounded-xl text-xs aurora-btn-primary inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  {digestBusy
+                    ? L('Sending...', 'Mengirim...')
+                    : L('Telegram Report', 'Laporan Telegram')}
+                </button>
+              </div>
             </div>
           </div>
         </section>

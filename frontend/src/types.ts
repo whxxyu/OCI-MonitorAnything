@@ -287,6 +287,29 @@ export interface AppConfigPublic {
   demo_mode: boolean;
   version: string;
   commit?: string;
+  latest_version?: string;
+  update_available?: boolean;
+  release_url?: string;
+}
+
+export interface HubSettingsPayload {
+  app_name: string;
+  default_lang: 'en' | 'id';
+  timezone: string;
+  daily_digest_hour: number;
+  daily_digest_enabled: boolean;
+  alert_ram_warn: number;
+  alert_ram_crit: number;
+  alert_disk_warn: number;
+  alert_disk_crit: number;
+  alert_ssl_days: number;
+  has_password_override?: boolean;
+  two_fa_enabled?: boolean;
+  telegram_configured?: boolean;
+  telegram_enabled?: boolean;
+  push_supported?: boolean;
+  push_subscriptions?: number;
+  demo_mode?: boolean;
 }
 
 export interface OverviewPayload {
@@ -321,4 +344,5 @@ export type NavTab =
   | 'storage'
   | 'finops'
   | 'runbooks'
-  | 'security';
+  | 'security'
+  | 'settings';

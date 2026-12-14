@@ -68,6 +68,27 @@ func SetDailySchedule(hour int, enabled bool) {
 	curCfg.DailyEnabled = enabled
 }
 
+// SetAppName updates the active application display name dynamically at runtime.
+func SetAppName(name string) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return
+	}
+	cfgMu.Lock()
+	curCfg.AppName = name
+	cfgMu.Unlock()
+}
+
+// SetLocation updates the active timezone location dynamically at runtime.
+func SetLocation(loc *time.Location) {
+	if loc == nil {
+		return
+	}
+	cfgMu.Lock()
+	curCfg.Location = loc
+	cfgMu.Unlock()
+}
+
 // SetLanguage updates the active bot/alert localization ("en" or "id") dynamically at runtime.
 func SetLanguage(lang string) string {
 	norm := strings.ToLower(strings.TrimSpace(lang))

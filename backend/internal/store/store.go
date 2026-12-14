@@ -174,6 +174,14 @@ CREATE TABLE IF NOT EXISTS settings (
 	value TEXT NOT NULL,
 	updated_ts INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+	endpoint TEXT PRIMARY KEY,
+	p256dh TEXT NOT NULL,
+	auth TEXT NOT NULL,
+	user_agent TEXT NOT NULL DEFAULT '',
+	created_ts INTEGER NOT NULL DEFAULT 0
+);
 `
 	if _, err := s.db.Exec(schema); err != nil {
 		return err
@@ -479,6 +487,19 @@ func (s *Store) CreateProbe(p protocol.ProbeConfig) (int64, error) {
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+// UpsertProbeByURL inserts a probe if its URL does not already exist; returns true if newly inserted.
+func (s *Store) UpsertProbeByURL(p protocol.ProbeConfig) (bool, error) {
+	res, err := s.db.Exec(
+		`INSERT OR IGNORE INTO probes(name, url, node_hint, category, enabled) VALUES(?,?,?,?,1)`,
+		p.Name, p.URL, p.NodeHint, p.Category,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
 }
 
 func (s *Store) DeleteProbe(id int64) error {
@@ -812,4 +833,65 @@ func (s *Store) PruneOldData() error {
 
 func (s *Store) Checkpoint() {
 	_, _ = s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize;`)
+}
+
+// BackupToFile writes a consistent, compacted hot snapshot of the SQLite database using VACUUM INTO.
+func (s *Store) BackupToFile(destPath string) error {
+	_ = os.Remove(destPath)
+	if _, err := s.db.Exec(`VACUUM INTO ?`, destPath); err != nil {
+		return err
+	}
+	_ = os.Chmod(destPath, 0600)
+	return nil
+}
+
+// PushSubscription represents a browser Web Push subscription endpoint and ECDH/auth keys.
+type PushSubscription struct {
+	Endpoint  string `json:"endpoint"`
+	P256DH    string `json:"p256dh"`
+	Auth      string `json:"auth"`
+	UserAgent string `json:"user_agent,omitempty"`
+	CreatedTS int64  `json:"created_ts"`
+}
+
+func (s *Store) UpsertPushSubscription(endpoint, p256dh, auth, ua string) error {
+	_, err := s.db.Exec(`
+INSERT INTO push_subscriptions(endpoint, p256dh, auth, user_agent, created_ts)
+VALUES(?,?,?,?,?)
+ON CONFLICT(endpoint) DO UPDATE SET
+	p256dh=excluded.p256dh,
+	auth=excluded.auth,
+	user_agent=excluded.user_agent,
+	created_ts=excluded.created_ts`,
+		endpoint, p256dh, auth, ua, time.Now().Unix(),
+	)
+	return err
+}
+
+func (s *Store) DeletePushSubscription(endpoint string) error {
+	_, err := s.db.Exec(`DELETE FROM push_subscriptions WHERE endpoint=?`, endpoint)
+	return err
+}
+
+func (s *Store) ListPushSubscriptions() ([]PushSubscription, error) {
+	rows, err := s.db.Query(`SELECT endpoint, p256dh, auth, user_agent, created_ts FROM push_subscriptions ORDER BY created_ts DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]PushSubscription, 0)
+	for rows.Next() {
+		var ps PushSubscription
+		if err := rows.Scan(&ps.Endpoint, &ps.P256DH, &ps.Auth, &ps.UserAgent, &ps.CreatedTS); err != nil {
+			return nil, err
+		}
+		out = append(out, ps)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) CountPushSubscriptions() int {
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM push_subscriptions`).Scan(&n)
+	return n
 }

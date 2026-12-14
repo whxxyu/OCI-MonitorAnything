@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  Settings,
   Shield,
   Terminal,
   Wrench,
@@ -135,6 +136,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       hint: L('Operations', 'Operasional'),
       icon: <Shield className="h-4 w-4 text-amber-400" />,
       run: () => onNavigate('security'),
+    },
+    {
+      id: 'nav-settings',
+      group: L('Operations', 'Operasional'),
+      label: L('Settings — Password, Thresholds, Web Push, Backup & Debug', 'Pengaturan — Kata Sandi, Ambang Alert, Web Push, Backup & Debug'),
+      hint: L('Operations', 'Operasional'),
+      icon: <Settings className="h-4 w-4 text-sky-400" />,
+      run: () => onNavigate('settings'),
     },
     // Dynamic shortcuts for all connected nodes (1..N)
     ...nodes.flatMap((n) => {

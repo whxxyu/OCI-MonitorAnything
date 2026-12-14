@@ -1,10 +1,12 @@
 package auth
 
 import (
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -14,7 +16,46 @@ import (
 	"oci-monitor-anything/internal/store"
 )
 
-const CookieName = "oci_noc_session"
+const (
+	CookieName         = "oci_noc_session"
+	PasswordSettingKey = "panel_password_hash"
+	pbkdf2Iterations   = 210000
+	pbkdf2KeyLen       = 32
+)
+
+// HashPassword derives a salted PBKDF2-HMAC-SHA256 hash using Go stdlib crypto/pbkdf2.
+func HashPassword(pass string) (string, error) {
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	dk, err := pbkdf2.Key(sha256.New, pass, salt, pbkdf2Iterations, pbkdf2KeyLen)
+	if err != nil {
+		return "", err
+	}
+	return "pbkdf2-sha256:" + hex.EncodeToString(salt) + ":" + hex.EncodeToString(dk), nil
+}
+
+// VerifyPasswordHash verifies a plaintext password against a stored PBKDF2-HMAC-SHA256 hash in constant time.
+func VerifyPasswordHash(encoded, pass string) bool {
+	parts := strings.Split(strings.TrimSpace(encoded), ":")
+	if len(parts) != 3 || parts[0] != "pbkdf2-sha256" {
+		return false
+	}
+	salt, err := hex.DecodeString(parts[1])
+	if err != nil || len(salt) < 8 {
+		return false
+	}
+	want, err := hex.DecodeString(parts[2])
+	if err != nil || len(want) != pbkdf2KeyLen {
+		return false
+	}
+	got, err := pbkdf2.Key(sha256.New, pass, salt, pbkdf2Iterations, pbkdf2KeyLen)
+	if err != nil {
+		return false
+	}
+	return subtle.ConstantTimeCompare(got, want) == 1
+}
 
 func hashSessionToken(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
@@ -137,8 +178,50 @@ func (m *Manager) RecordFailure(ip string) {
 
 func (m *Manager) VerifyCredentials(user, pass string) bool {
 	uOK := subtle.ConstantTimeCompare([]byte(user), []byte(m.username)) == 1
-	pOK := subtle.ConstantTimeCompare([]byte(pass), []byte(m.password)) == 1
-	return uOK && pOK
+	if !uOK {
+		return false
+	}
+	if m.store != nil {
+		if storedHash, ok := m.store.GetSetting(PasswordSettingKey); ok && strings.TrimSpace(storedHash) != "" {
+			return VerifyPasswordHash(storedHash, pass)
+		}
+	}
+	return subtle.ConstantTimeCompare([]byte(pass), []byte(m.password)) == 1
+}
+
+// HasPasswordOverride reports whether an operator password override is persisted in SQLite.
+func (m *Manager) HasPasswordOverride() bool {
+	if m.store == nil {
+		return false
+	}
+	v, ok := m.store.GetSetting(PasswordSettingKey)
+	return ok && strings.TrimSpace(v) != ""
+}
+
+// ChangePassword validates the current password and persists a PBKDF2-SHA256 override in SQLite.
+func (m *Manager) ChangePassword(currentPass, newPass string) error {
+	if !m.VerifyCredentials(m.username, currentPass) {
+		return fmt.Errorf("current password is incorrect")
+	}
+	if len(newPass) < 8 {
+		return fmt.Errorf("new password must be at least 8 characters")
+	}
+	if len(newPass) > 128 {
+		return fmt.Errorf("new password must be at most 128 characters")
+	}
+	hash, err := HashPassword(newPass)
+	if err != nil {
+		return err
+	}
+	return m.store.SetSetting(PasswordSettingKey, hash)
+}
+
+// ResetPasswordOverride removes any SQLite password override so the .env password is active again.
+func (m *Manager) ResetPasswordOverride() error {
+	if m.store == nil {
+		return nil
+	}
+	return m.store.DeleteSetting(PasswordSettingKey)
 }
 
 func (m *Manager) IssueSession(w http.ResponseWriter, r *http.Request, user string) (string, error) {

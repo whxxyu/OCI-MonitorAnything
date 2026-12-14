@@ -32,6 +32,7 @@ import (
 	"oci-monitor-anything/internal/protocol"
 	"oci-monitor-anything/internal/store"
 	"oci-monitor-anything/internal/telegram"
+	"oci-monitor-anything/internal/webpush"
 	"oci-monitor-anything/internal/webui"
 )
 
@@ -125,15 +126,21 @@ func (a *AgentConn) PingRTT(timeout time.Duration) (float64, bool) {
 }
 
 type Hub struct {
-	cfg     config.HubConfig
-	store   *store.Store
-	auth    *auth.Manager
-	alerts  *alert.Engine
-	prober  *prober.Prober
-	tgBot   *telegram.Bot
-	embedFS fs.FS
+	cfgMu     sync.RWMutex
+	cfg       config.HubConfig
+	store     *store.Store
+	auth      *auth.Manager
+	alerts    *alert.Engine
+	prober    *prober.Prober
+	tgBot     *telegram.Bot
+	webpush   *webpush.Service
+	embedFS   fs.FS
+	startedAt time.Time
 
 	tgOwnerID int64
+
+	updateMu   sync.RWMutex
+	updateInfo updateInfo
 
 	liveMu       sync.RWMutex
 	live         map[string]*NodeLiveCache
@@ -158,10 +165,23 @@ func main() {
 	showVersion := flag.Bool("version", false, "Print Hub version and exit")
 	healthCheck := flag.Bool("healthcheck", false, "Check local Hub /api/healthz endpoint and exit 0 if healthy")
 	reset2FA := flag.Bool("reset-2fa", false, "Disable 2FA (TOTP) in the SQLite database for emergency recovery and exit")
+	resetPassword := flag.Bool("reset-password", false, "Clear Web UI password override in SQLite so PANEL_PASSWORD env is active again and exit")
 	flag.Parse()
 
 	if *showVersion {
 		fmt.Printf("oci-ma-hub v%s\n", hubVersion())
+		return
+	}
+	if *resetPassword {
+		cfg := config.LoadHub(false, 2)
+		st, err := store.Open(cfg.DBPath)
+		if err != nil {
+			log.Fatalf("open store: %v", err)
+		}
+		_ = st.DeleteSetting(auth.PasswordSettingKey)
+		_ = st.InsertAudit("cli", "127.0.0.1", "auth.password_reset", "panel", "ok", "password override cleared via --reset-password")
+		_ = st.Close()
+		fmt.Printf("OK: Web UI password override cleared in %s (PANEL_PASSWORD env is active again)\n", cfg.DBPath)
 		return
 	}
 	if *reset2FA {
@@ -228,7 +248,16 @@ func main() {
 	}
 	defer st.Close()
 
-	// Load persisted runtime settings overrides (daily digest hour & enabled flag)
+	// Load persisted runtime settings overrides (branding, timezone, language, daily digest)
+	if v, ok := st.GetSetting("app_name"); ok && strings.TrimSpace(v) != "" {
+		cfg.AppName = strings.TrimSpace(v)
+	}
+	if v, ok := st.GetSetting("timezone"); ok && strings.TrimSpace(v) != "" {
+		if tzName, loc, err := resolveTimezone(v); err == nil {
+			cfg.Timezone = tzName
+			cfg.Location = loc
+		}
+	}
 	dailyHour := cfg.TGDailyHour
 	dailyEnabled := cfg.TGDailyHour >= 0
 	if v, ok := st.GetSetting("daily_digest_hour"); ok {
@@ -267,12 +296,35 @@ func main() {
 	tgOwnerID, _ := strconv.ParseInt(cfg.TGChatID, 10, 64)
 	eng := alert.NewEngine(st, tgClient, cfg.TGEnabled)
 
+	var wpSvc *webpush.Service
+	if !cfg.DemoMode {
+		if svc, err := webpush.NewService(st, ""); err == nil {
+			wpSvc = svc
+			eng.SetPushHook(func(title, body, severity, nodeID string) {
+				pctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+				defer cancel()
+				wpSvc.Broadcast(pctx, webpush.NotificationPayload{
+					Title:    title,
+					Body:     body,
+					Severity: severity,
+					NodeID:   nodeID,
+					Tag:      "oci-ma-alert-" + nodeID,
+					URL:      "/",
+				})
+			})
+		} else {
+			log.Printf("[hub] webpush init warning: %v", err)
+		}
+	}
+
 	hub := &Hub{
 		cfg:         cfg,
 		store:       st,
 		auth:        auth.NewManager(st, cfg.PanelUser, cfg.PanelPassword, cfg.CookieSecure),
 		alerts:      eng,
+		webpush:     wpSvc,
 		embedFS:     embedFS,
+		startedAt:   time.Now(),
 		tgOwnerID:   tgOwnerID,
 		live:        make(map[string]*NodeLiveCache),
 		agents:      make(map[string]*AgentConn),
@@ -317,9 +369,19 @@ func main() {
 	mux.HandleFunc("/api/auth/2fa/setup", hub.requireAuth(hub.handle2FASetup))
 	mux.HandleFunc("/api/auth/2fa/enable", hub.requireAuth(hub.handle2FAEnable))
 	mux.HandleFunc("/api/auth/2fa/disable", hub.requireAuth(hub.handle2FADisable))
+	mux.HandleFunc("/api/auth/password", hub.requireAuth(hub.handleChangePassword))
 	mux.HandleFunc("/api/overview", hub.requireAuth(hub.handleOverview))
 	mux.HandleFunc("/api/stream", hub.requireAuth(hub.handleSSE))
-	mux.HandleFunc("/api/settings", hub.requireAuth(hub.handleSettings))
+	mux.HandleFunc("/api/settings", hub.requireAuth(hub.handleSettingsFull))
+	mux.HandleFunc("/api/system/backup.db", hub.requireAuth(hub.handleSystemBackup))
+	mux.HandleFunc("/api/system/export", hub.requireAuth(hub.handleSystemExport))
+	mux.HandleFunc("/api/system/import", hub.requireAuth(hub.handleSystemImport))
+	mux.HandleFunc("/api/system/diagnostic", hub.requireAuth(hub.handleSystemDiagnostic))
+	mux.HandleFunc("/api/system/update", hub.requireAuth(hub.handleSystemUpdate))
+	mux.HandleFunc("/api/push/vapid-key", hub.requireAuth(hub.handlePushVAPIDKey))
+	mux.HandleFunc("/api/push/subscribe", hub.requireAuth(hub.handlePushSubscribe))
+	mux.HandleFunc("/api/push/unsubscribe", hub.requireAuth(hub.handlePushUnsubscribe))
+	mux.HandleFunc("/api/push/test", hub.requireAuth(hub.handlePushTest))
 	mux.HandleFunc("/api/finops", hub.requireAuth(hub.handleFinOps))
 	mux.HandleFunc("/api/probes", hub.requireAuth(hub.handleProbes))
 	mux.HandleFunc("/api/probes/run", hub.requireAuth(hub.handleProbesRun))
@@ -432,7 +494,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -450,6 +512,11 @@ func (h *Hub) runBackgroundLoops(ctx context.Context) {
 	defer pruneTick.Stop()
 
 	go h.measureInterconnect()
+	if !h.updateCheckDisabled() {
+		go h.refreshUpdateInfo(ctx, true)
+	}
+	updateTick := time.NewTicker(updateCheckTTL)
+	defer updateTick.Stop()
 
 	for {
 		select {
@@ -467,6 +534,8 @@ func (h *Hub) runBackgroundLoops(ctx context.Context) {
 			h.store.Checkpoint()
 		case <-pruneTick.C:
 			_ = h.store.PruneOldData()
+		case <-updateTick.C:
+			go h.refreshUpdateInfo(ctx, true)
 		}
 	}
 }
@@ -648,7 +717,7 @@ func (h *Hub) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	h.liveMu.RUnlock()
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"status":           "ok",
-		"service":          h.cfg.AppName,
+		"service":          h.runtimeAppName(),
 		"version":          hubVersion(),
 		"commit":           hubCommit(),
 		"connected_agents": connected,
@@ -659,12 +728,13 @@ func (h *Hub) handleHealthz(w http.ResponseWriter, r *http.Request) {
 
 func (h *Hub) handleConfig(w http.ResponseWriter, r *http.Request) {
 	hr, en := h.tgBot.Schedule()
+	upd := h.cachedUpdateInfo()
 	writeJSON(w, http.StatusOK, protocol.AppConfigPublic{
-		AppName:            h.cfg.AppName,
+		AppName:            h.runtimeAppName(),
 		PortalURL:          h.cfg.PortalURL,
 		BotUsername:        h.cfg.TGBotUsername,
 		DefaultLang:        telegram.GetConfig().Lang,
-		Timezone:           h.cfg.Timezone,
+		Timezone:           h.runtimeTimezone(),
 		DailyDigestHour:    hr,
 		DailyDigestEnabled: en,
 		TelegramConfigured: h.alerts.TelegramConfigured(),
@@ -672,75 +742,10 @@ func (h *Hub) handleConfig(w http.ResponseWriter, r *http.Request) {
 		DemoMode:           h.cfg.DemoMode,
 		Version:            hubVersion(),
 		Commit:             hubCommit(),
+		LatestVersion:      upd.LatestVersion,
+		UpdateAvailable:    upd.UpdateAvailable,
+		ReleaseURL:         upd.ReleaseURL,
 	})
-}
-
-func (h *Hub) handleSettings(w http.ResponseWriter, r *http.Request, user string) {
-	switch r.Method {
-	case http.MethodGet:
-		hr, en := h.tgBot.Schedule()
-		writeJSON(w, http.StatusOK, map[string]interface{}{
-			"daily_digest_hour":    hr,
-			"daily_digest_enabled": en,
-			"timezone":             h.cfg.Timezone,
-			"default_lang":         telegram.GetConfig().Lang,
-		})
-	case http.MethodPost:
-		var body struct {
-			DailyDigestHour    *int    `json:"daily_digest_hour"`
-			DailyDigestEnabled *bool   `json:"daily_digest_enabled"`
-			Lang               *string `json:"lang"`
-		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid payload"})
-			return
-		}
-		hr, en := h.tgBot.Schedule()
-		if body.DailyDigestHour != nil {
-			if *body.DailyDigestHour < 0 || *body.DailyDigestHour > 23 {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "hour must be 0..23"})
-				return
-			}
-			hr = *body.DailyDigestHour
-		}
-		if body.DailyDigestEnabled != nil {
-			en = *body.DailyDigestEnabled
-		}
-		if h.cfg.DemoMode {
-			writeJSON(w, http.StatusOK, map[string]interface{}{
-				"ok":                   true,
-				"simulated":            true,
-				"daily_digest_hour":    hr,
-				"daily_digest_enabled": en,
-				"default_lang":         telegram.GetConfig().Lang,
-				"message":              telegram.L("Demo mode: schedule update simulated (not persisted on public demo)", "Mode demo: perubahan jadwal disimulasikan (tidak disimpan di demo publik)"),
-			})
-			return
-		}
-		if body.DailyDigestHour != nil {
-			_ = h.store.SetSetting("daily_digest_hour", strconv.Itoa(hr))
-		}
-		if body.DailyDigestEnabled != nil {
-			if en {
-				_ = h.store.SetSetting("daily_digest_enabled", "1")
-			} else {
-				_ = h.store.SetSetting("daily_digest_enabled", "0")
-			}
-		}
-		if body.Lang != nil && (*body.Lang == "en" || *body.Lang == "id") {
-			h.tgBot.SwitchLanguage(*body.Lang, user)
-		}
-		h.tgBot.UpdateSchedule(hr, en)
-		h.recordAudit(user, auth.ClientIP(r), "settings.update", "daily_digest", "ok", fmt.Sprintf("hour=%02d enabled=%v lang=%s", hr, en, telegram.GetConfig().Lang))
-		writeJSON(w, http.StatusOK, map[string]interface{}{
-			"ok":                   true,
-			"daily_digest_hour":    hr,
-			"daily_digest_enabled": en,
-			"default_lang":         telegram.GetConfig().Lang,
-		})
-	default:
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
-	}
 }
 
 func (h *Hub) handleAgentCommand(w http.ResponseWriter, r *http.Request, user string) {
@@ -862,11 +867,12 @@ func (h *Hub) handle2FASetup(w http.ResponseWriter, r *http.Request, user string
 	}
 	if h.cfg.DemoMode {
 		secret, _ := auth.GenerateTOTPSecret()
-		uri := auth.OTPAuthURI(h.cfg.AppName, user, secret)
+		appName := h.runtimeAppName()
+		uri := auth.OTPAuthURI(appName, user, secret)
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"secret":      secret,
 			"otpauth_uri": uri,
-			"issuer":      h.cfg.AppName,
+			"issuer":      appName,
 			"account":     user,
 			"demo_mode":   true,
 		})
@@ -881,11 +887,12 @@ func (h *Hub) handle2FASetup(w http.ResponseWriter, r *http.Request, user string
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	uri := auth.OTPAuthURI(h.cfg.AppName, user, secret)
+	appName := h.runtimeAppName()
+	uri := auth.OTPAuthURI(appName, user, secret)
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"secret":      secret,
 		"otpauth_uri": uri,
-		"issuer":      h.cfg.AppName,
+		"issuer":      appName,
 		"account":     user,
 	})
 }
@@ -2370,6 +2377,12 @@ func (h *Hub) handleSPA(w http.ResponseWriter, r *http.Request) {
 			} else {
 				w.Header().Set("Cache-Control", "no-cache")
 			}
+			if clean == "/manifest.webmanifest" {
+				w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+			} else if clean == "/sw.js" {
+				w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+				w.Header().Set("Service-Worker-Allowed", "/")
+			}
 			http.ServeFile(w, r, full)
 			return
 		}
@@ -2392,6 +2405,12 @@ func (h *Hub) handleSPA(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 				} else {
 					w.Header().Set("Cache-Control", "no-cache")
+				}
+				if clean == "/manifest.webmanifest" {
+					w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+				} else if clean == "/sw.js" {
+					w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+					w.Header().Set("Service-Worker-Allowed", "/")
 				}
 				http.FileServer(http.FS(h.embedFS)).ServeHTTP(w, r)
 				return

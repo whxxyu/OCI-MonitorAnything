@@ -80,3 +80,53 @@ func TestSessionTokenHashedAtRest(t *testing.T) {
 		t.Fatal("session still valid after ClearSession")
 	}
 }
+
+func TestPBKDF2PasswordOverrideAndReset(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "auth-pw.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	mgr := NewManager(st, "admin", "env-initial-pass", false)
+	if !mgr.VerifyCredentials("admin", "env-initial-pass") {
+		t.Fatal("env password should verify before override")
+	}
+	if mgr.HasPasswordOverride() {
+		t.Fatal("expected no password override initially")
+	}
+
+	// Reject short password & wrong current password
+	if err := mgr.ChangePassword("wrong", "new-strong-password"); err == nil {
+		t.Fatal("expected error for wrong current password")
+	}
+	if err := mgr.ChangePassword("env-initial-pass", "short"); err == nil {
+		t.Fatal("expected error for short new password")
+	}
+
+	// Valid change stores PBKDF2 hash (not plaintext) and overrides env password
+	if err := mgr.ChangePassword("env-initial-pass", "super-secure-2026"); err != nil {
+		t.Fatalf("ChangePassword failed: %v", err)
+	}
+	if !mgr.HasPasswordOverride() {
+		t.Fatal("expected HasPasswordOverride=true")
+	}
+	raw, _ := st.GetSetting(PasswordSettingKey)
+	if !strings.HasPrefix(raw, "pbkdf2-sha256:") || strings.Contains(raw, "super-secure-2026") {
+		t.Fatalf("password hash malformed or plaintext: %q", raw)
+	}
+	if mgr.VerifyCredentials("admin", "env-initial-pass") {
+		t.Fatal("old env password must not verify while override is active")
+	}
+	if !mgr.VerifyCredentials("admin", "super-secure-2026") {
+		t.Fatal("new PBKDF2 password failed verification")
+	}
+
+	// CLI --reset-password recovery reverts back to env password
+	if err := mgr.ResetPasswordOverride(); err != nil {
+		t.Fatalf("ResetPasswordOverride: %v", err)
+	}
+	if !mgr.VerifyCredentials("admin", "env-initial-pass") {
+		t.Fatal("env password must work again after ResetPasswordOverride")
+	}
+}
