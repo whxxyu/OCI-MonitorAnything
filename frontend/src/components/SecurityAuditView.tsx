@@ -405,8 +405,8 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
             </h3>
             <p className="text-xs font-mono text-[var(--text-muted)] mt-0.5">
               {L(
-                'Monitored: Spend >$0 · Offline · RAM/Disk · Service/Docker · SSL · Idle · Unattached Vol · SSH',
-                'Dipantau: Biaya >$0 · Offline · RAM/Disk · Layanan/Docker · SSL · Idle · Volume Tak Terpasang · SSH'
+                'Monitored: Spend >$0 · Offline · RAM/Disk · Service/Docker · SSL · Idle · SSH',
+                'Dipantau: Biaya >$0 · Offline · RAM/Disk · Layanan/Docker · SSL · Idle · SSH'
               )}
             </p>
           </div>

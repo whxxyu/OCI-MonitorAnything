@@ -127,39 +127,3 @@ func TestSSHWatchdogBaselineAndNewSession(t *testing.T) {
 		}
 	}
 }
-
-func TestOrphanVolumeAlert(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "alert-orphan.db"))
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer st.Close()
-
-	eng := NewEngine(st, nil, false)
-	eng.EvaluateFinOps(protocol.FinOpsSnapshot{
-		NodeID:        "oracle-id",
-		Status:        "ok",
-		IAMConfigured: true,
-		IdleSafe:      true,
-		OrphanVolumes: []protocol.OrphanVolume{
-			{ID: "ocid1.volume.test", Name: "vol-stale", Type: "block", SizeGB: 50},
-		},
-	})
-	alerts, _ := st.ListAlerts(10)
-	if len(alerts) != 1 || alerts[0].Source != "oci-storage" {
-		t.Fatalf("expected orphan volume alert, got %+v", alerts)
-	}
-
-	// Once cleaned up -> resolves automatically
-	eng.EvaluateFinOps(protocol.FinOpsSnapshot{
-		NodeID:        "oracle-id",
-		Status:        "ok",
-		IAMConfigured: true,
-		IdleSafe:      true,
-		OrphanVolumes: nil,
-	})
-	alerts, _ = st.ListAlerts(10)
-	if len(alerts) != 1 || alerts[0].Status != "resolved" {
-		t.Fatalf("expected orphan volume alert resolved, got %+v", alerts)
-	}
-}

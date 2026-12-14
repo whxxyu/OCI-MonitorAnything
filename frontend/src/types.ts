@@ -143,33 +143,6 @@ export interface FinOpsSection {
   note: string;
 }
 
-export interface CompartmentInfo {
-  id: string;
-  name: string;
-  instances: number;
-  volumes: number;
-}
-
-export interface OrphanVolume {
-  id: string;
-  name: string;
-  type: 'block' | 'boot' | string;
-  size_gb: number;
-  availability_domain?: string;
-  compartment_name?: string;
-  created_at?: string;
-}
-
-export interface OCILimitItem {
-  service: string;
-  name: string;
-  limit_name: string;
-  used: number;
-  limit: number;
-  available: number;
-  unit: string;
-}
-
 export interface FinOpsSnapshot {
   node_id: string;
   ts: number;
@@ -182,9 +155,6 @@ export interface FinOpsSnapshot {
   cost_series: DailyCost[];
   budgets: BudgetItem[];
   sections: FinOpsSection[];
-  compartments?: CompartmentInfo[];
-  orphan_volumes?: OrphanVolume[];
-  service_limits?: OCILimitItem[];
   idle_cpu_p95: number | null;
   idle_ram_p95: number | null;
   idle_safe: boolean;

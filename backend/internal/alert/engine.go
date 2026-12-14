@@ -477,23 +477,6 @@ func (e *Engine) EvaluateFinOps(snap protocol.FinOpsSnapshot) {
 	} else if snap.IdleSafe {
 		e.resolve(idleKey, telegram.L("OCI Idle Warning (<20%) on ", "Peringatan Idle OCI (<20%) pada ")+nodeID, nodeID)
 	}
-
-	orphanKey := "oci_orphan_vol:" + nodeID
-	if len(snap.OrphanVolumes) > 0 {
-		var wastedGB int64
-		names := make([]string, 0, len(snap.OrphanVolumes))
-		for _, v := range snap.OrphanVolumes {
-			wastedGB += v.SizeGB
-			if len(names) < 3 {
-				names = append(names, fmt.Sprintf("%s (%d GB)", v.Name, v.SizeGB))
-			}
-		}
-		e.trigger(orphanKey, "warning", nodeID, "oci-storage",
-			fmt.Sprintf(telegram.L("Unattached OCI volumes on %s (%d vol · %d GB)", "Volume OCI tak terpasang di %s (%d vol · %d GB)"), nodeID, len(snap.OrphanVolumes), wastedGB),
-			fmt.Sprintf(telegram.L("Unattached storage consumes Always Free 200 GB quota: %s", "Volume tak terpasang memakan kuota Always Free 200 GB: %s"), strings.Join(names, ", ")))
-	} else if snap.IAMConfigured {
-		e.resolve(orphanKey, telegram.L("Unattached OCI volumes on ", "Volume OCI tidak terpasang di ")+nodeID, nodeID)
-	}
 }
 
 // EvaluateSSH monitors active SSH sessions per node and alerts immediately on newly established remote logins.
