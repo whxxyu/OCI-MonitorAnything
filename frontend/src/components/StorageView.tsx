@@ -106,26 +106,26 @@ export const StorageView: React.FC<StorageViewProps> = ({
   }, [effectiveTab, range, nodeIdsKey])
 
   const compareChart = useMemo(() => {
-    const charted = nodes.slice(0, 12)
+    const chartedIds = nodeIdsKey ? nodeIdsKey.split(',').slice(0, 12) : []
     let base: MetricSample[] = []
-    for (const n of charted) {
-      const s = seriesMap[n.id] || []
+    for (const id of chartedIds) {
+      const s = seriesMap[id] || []
       if (s.length > base.length) base = s
     }
     const ts = base.map((s) => s.ts)
-    const ioSeries = charted.map((n, idx) => ({
-      key: `io-${n.id}`,
-      label: n.id,
+    const ioSeries = chartedIds.map((id, idx) => ({
+      key: `io-${id}`,
+      label: id,
       color: IO_COLORS[idx % IO_COLORS.length],
-      values: alignNearest(ts, seriesMap[n.id] || [], (s) => (s.disk_read_bps + s.disk_write_bps) / 1024),
+      values: alignNearest(ts, seriesMap[id] || [], (s) => (s.disk_read_bps + s.disk_write_bps) / 1024),
       format: (v: number) => `${v.toFixed(0)} KB/s`,
     }))
     return {
       ts,
-      names: charted.length > 4 ? `${charted.length} ${L('servers', 'server')}` : charted.map((n) => n.id).join(' vs '),
+      names: chartedIds.length > 4 ? `${chartedIds.length} ${L('servers', 'server')}` : chartedIds.join(' vs '),
       ioSeries,
     }
-  }, [nodes, seriesMap, L])
+  }, [nodeIdsKey, seriesMap, L])
 
   const singleSeries = activeNode ? seriesMap[activeNode.id] || [] : []
   const singleChart = useMemo(

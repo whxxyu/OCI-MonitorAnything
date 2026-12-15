@@ -309,27 +309,53 @@ const AppShell: React.FC<{
 
   useEffect(() => {
     if (authState !== 'authed') return
-    fetchOverview()
-    const es = new EventSource('/api/stream')
-    sseRef.current = es
-    es.addEventListener('overview', (evt) => {
-      try {
-        const payload = JSON.parse((evt as MessageEvent).data) as OverviewPayload
-        setOverview(payload)
-        setSseLive(true)
-        if (payload.nodes.length > 0) {
-          setSelectedNodeId((cur) => (cur && payload.nodes.some((n) => n.id === cur) ? cur : payload.nodes[0].id))
+    let disposed = false
+
+    const connectSSE = () => {
+      if (disposed || sseRef.current) return
+      const es = new EventSource('/api/stream')
+      sseRef.current = es
+      es.addEventListener('overview', (evt) => {
+        try {
+          const payload = JSON.parse((evt as MessageEvent).data) as OverviewPayload
+          setOverview(payload)
+          setSseLive(true)
+          if (payload.nodes.length > 0) {
+            setSelectedNodeId((cur) => (cur && payload.nodes.some((n) => n.id === cur) ? cur : payload.nodes[0].id))
+          }
+        } catch {
+          // ignore
         }
-      } catch {
-        // ignore
+      })
+      es.onopen = () => setSseLive(true)
+      es.onerror = () => setSseLive(false)
+    }
+
+    const disconnectSSE = () => {
+      if (sseRef.current) {
+        sseRef.current.close()
+        sseRef.current = null
       }
-    })
-    es.onopen = () => setSseLive(true)
-    es.onerror = () => setSseLive(false)
-    return () => {
-      es.close()
-      sseRef.current = null
       setSseLive(false)
+    }
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        disconnectSSE()
+      } else {
+        fetchOverview()
+        connectSSE()
+      }
+    }
+
+    fetchOverview()
+    if (!document.hidden) connectSSE()
+    document.addEventListener('visibilitychange', onVisibility)
+
+    return () => {
+      disposed = true
+      document.removeEventListener('visibilitychange', onVisibility)
+      disconnectSSE()
     }
   }, [authState])
 

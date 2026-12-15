@@ -113,40 +113,40 @@ export const ComputeView: React.FC<ComputeViewProps> = ({
     setTimeout(() => setCopiedIP((cur) => (cur === ip ? '' : cur)), 1400)
   }
 
-  // Compare mode multi-node aligned time-series (up to 12 nodes)
+  // Compare mode multi-node aligned time-series (up to 12 nodes; keyed on nodeIdsKey so SSE ticks don't repaint charts)
   const compareChart = useMemo(() => {
-    const charted = nodes.slice(0, 12)
+    const chartedIds = nodeIdsKey ? nodeIdsKey.split(',').slice(0, 12) : []
     let base: MetricSample[] = []
-    for (const n of charted) {
-      const s = seriesMap[n.id] || []
+    for (const id of chartedIds) {
+      const s = seriesMap[id] || []
       if (s.length > base.length) base = s
     }
     const ts = base.map((s) => s.ts)
-    const cpuSeries = charted.map((n, idx) => ({
-      key: `c-${n.id}`,
-      label: n.id,
+    const cpuSeries = chartedIds.map((id, idx) => ({
+      key: `c-${id}`,
+      label: id,
       color: CPU_COLORS[idx % CPU_COLORS.length],
-      values: alignNearest(ts, seriesMap[n.id] || [], (s) => s.cpu_pct),
+      values: alignNearest(ts, seriesMap[id] || [], (s) => s.cpu_pct),
       format: (v: number) => `${v.toFixed(1)}%`,
     }))
-    const ramSeries = charted.map((n, idx) => ({
-      key: `r-${n.id}`,
-      label: n.id,
+    const ramSeries = chartedIds.map((id, idx) => ({
+      key: `r-${id}`,
+      label: id,
       color: RAM_COLORS[idx % RAM_COLORS.length],
-      values: alignNearest(ts, seriesMap[n.id] || [], (s) => s.ram_pct),
+      values: alignNearest(ts, seriesMap[id] || [], (s) => s.ram_pct),
       format: (v: number) => `${v.toFixed(1)}%`,
     }))
     const subLabel =
-      charted.length > 4
-        ? `${charted.length} ${L('servers', 'server')} (${range})`
-        : `${charted.map((n) => n.id).join(' vs ')} (${range})`
+      chartedIds.length > 4
+        ? `${chartedIds.length} ${L('servers', 'server')} (${range})`
+        : `${chartedIds.join(' vs ')} (${range})`
     return {
       ts,
       subtitle: subLabel,
       cpuSeries,
       ramSeries,
     }
-  }, [nodes, seriesMap, range, L])
+  }, [nodeIdsKey, seriesMap, range, L])
 
   // Compare mode merged top fleet processes
   const fleetProcs = useMemo(() => {

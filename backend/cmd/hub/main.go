@@ -490,7 +490,7 @@ func (h *Hub) startDemoTicker(ctx context.Context, metas []protocol.NodeMeta) {
 	h.liveMu.Unlock()
 	updateDemo(24, false)
 	go func() {
-		t := time.NewTicker(4 * time.Second)
+		t := time.NewTicker(6 * time.Second)
 		defer t.Stop()
 		tick := 25
 		for {
@@ -498,10 +498,10 @@ func (h *Hub) startDemoTicker(ctx context.Context, metas []protocol.NodeMeta) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				// Persist 1 rolling metric point per minute (every 15 ticks x 4s) so 15m/1h/6h/24h charts never go empty
-				updateDemo(tick, tick%15 == 0)
+				// Persist 1 rolling metric point per minute (every 10 ticks x 6s) so 15m/1h/6h/24h charts never go empty
+				updateDemo(tick, tick%10 == 0)
 				h.broadcastOverview()
-				if tick%75 == 0 {
+				if tick%50 == 0 {
 					_ = h.store.PruneDemoSessions(250)
 					_ = h.store.PruneDemoMetrics(25 * 3600)
 				}

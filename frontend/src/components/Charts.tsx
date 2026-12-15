@@ -34,7 +34,7 @@ export const AuroraWave: React.FC<{
   toColor?: string
   height?: number
   max?: number
-}> = ({ data, fromColor = '#cbd5e1', toColor = '#38bdf8', height = 56, max }) => {
+}> = React.memo(({ data, fromColor = '#cbd5e1', toColor = '#38bdf8', height = 56, max }) => {
   const id = useId()
   const W = 320
   const H = height
@@ -68,7 +68,7 @@ export const AuroraWave: React.FC<{
       <circle cx={last.x} cy={last.y} r="3.4" fill={toColor} stroke="var(--bg-surface)" strokeWidth="1.5" />
     </svg>
   )
-}
+})
 
 /* ==========================================================================
    Precision Meter Bar (with optional threshold marker for 20% Idle Guardrail)
@@ -130,7 +130,7 @@ export const EnterpriseChart: React.FC<{
   series: SeriesDef[]
   fixedMax?: number
   height?: number
-}> = ({ title, subtitle, timestamps, series, fixedMax, height = 196 }) => {
+}> = React.memo(({ title, subtitle, timestamps, series, fixedMax, height = 196 }) => {
   const { L } = useI18n()
   const baseId = useId()
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
@@ -357,7 +357,7 @@ export const EnterpriseChart: React.FC<{
       </div>
     </div>
   )
-}
+})
 
 /* ==========================================================================
    Enterprise 30-Day Billing Bar Chart (Clean Axes, Real Dates, Zero Confusion)
@@ -365,7 +365,7 @@ export const EnterpriseChart: React.FC<{
 export const BillingHistoryChart: React.FC<{
   series: { date: string; cost: number }[]
   currency: string
-}> = ({ series, currency }) => {
+}> = React.memo(({ series, currency }) => {
   const { lang, L } = useI18n()
   const [hover, setHover] = useState<number | null>(null)
   const total30d = series.reduce((acc, d) => acc + d.cost, 0)
@@ -462,4 +462,4 @@ export const BillingHistoryChart: React.FC<{
       </div>
     </div>
   )
-}
+})

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Cloud, Globe, Network, Radio, Server, ShieldCheck } from 'lucide-react'
 import type { InterconnectSnapshot, NavTab, OverviewNode, ProbeView } from '../types'
 import { fmtBitrate } from '../lib/format'
@@ -62,7 +62,35 @@ function countNodePorts(n?: OverviewNode): { total: number; pub: number } {
   return { total: list.length, pub }
 }
 
-export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = ({
+function useMediaQuery(query: string, fallback = false): boolean {
+  const [matches, setMatches] = useState<boolean>(() =>
+    typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(query).matches : fallback
+  )
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const mq = window.matchMedia(query)
+    const onChange = () => setMatches(mq.matches)
+    onChange()
+    mq.addEventListener?.('change', onChange)
+    return () => mq.removeEventListener?.('change', onChange)
+  }, [query])
+  return matches
+}
+
+function usePageVisible(): boolean {
+  const [vis, setVis] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? !document.hidden : true
+  )
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const onVis = () => setVis(!document.hidden)
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [])
+  return vis
+}
+
+export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(({
   nodes,
   interconnect,
   probes,
@@ -72,6 +100,10 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = ({
 }) => {
   const { lang, L } = useI18n()
   const { maskIP } = usePrivacy()
+  const isDesktop = useMediaQuery('(min-width: 640px)', true)
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)', false)
+  const pageVisible = usePageVisible()
+  const animateWires = pageVisible && !reducedMotion
 
   const hubNode = nodes.find((n) => n.id === interconnect?.hub_node_id) || nodes[0]
   const peers = interconnect?.peers ?? []
@@ -251,10 +283,11 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = ({
           </div>
         </div>
 
-        {/* MOBILE (< 640px): Adaptive Vertical SVG Network Graph */}
+        {/* Mount ONLY the active viewport SVG (cuts DOM nodes & animations by 50%) */}
+        {!isDesktop ? (
         <svg
           viewBox={`0 0 ${MW} ${MH}`}
-          className="sm:hidden w-full h-auto block select-none"
+          className="w-full h-auto block select-none"
           role="img"
           aria-label={L('Live OCI Network Topology Map', 'Peta Topologi Jaringan OCI Langsung')}
         >
@@ -294,7 +327,7 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = ({
                   strokeDasharray={up.ok ? undefined : '4 4'}
                   opacity={active ? 1 : 0.82}
                 />
-                {up.ok && (
+                {animateWires && up.ok && (
                   <circle r="2.8" fill="#38bdf8">
                     <animateMotion dur={`${2.4 + idx * 0.6}s`} repeatCount="indefinite" path={d} />
                   </circle>
@@ -337,7 +370,7 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = ({
                     strokeDasharray={rt.online ? undefined : '5 4'}
                     opacity={isSel ? 1 : 0.85}
                   />
-                  {rt.online && (
+                  {animateWires && rt.online && (
                     <circle r="2.9" fill={rt.kind === 'probes' ? '#22d3ee' : '#38bdf8'}>
                       <animateMotion dur={`${2.1 + idx * 0.45}s`} repeatCount="indefinite" path={d} />
                     </circle>
@@ -405,7 +438,7 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = ({
                       opacity={isSel ? 1 : 0.78}
                     />
                     <circle cx={mTrunkX} cy={startY} r="2.2" fill="#38bdf8" opacity="0.65" />
-                    {rt.online && (
+                    {animateWires && rt.online && (
                       <circle r="2.6" fill={rt.kind === 'probes' ? '#22d3ee' : '#38bdf8'}>
                         <animateMotion dur={`${1.8 + (idx % 4) * 0.35}s`} repeatCount="indefinite" path={d} />
                       </circle>
@@ -616,11 +649,10 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = ({
               )
             })}
         </svg>
-
-        {/* TABLET & DESKTOP (>= 640px): Wide Horizontal 3-Column Interactive Animated SVG Topology */}
+        ) : (
         <svg
           viewBox={`0 0 ${DW} ${DH}`}
-          className="hidden sm:block w-full h-auto select-none"
+          className="w-full h-auto block select-none"
           role="img"
           aria-label={L('Live OCI Network Topology Map', 'Peta Topologi Jaringan OCI Langsung')}
         >
@@ -659,7 +691,7 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = ({
                   strokeDasharray={up.ok ? undefined : '5 5'}
                   opacity={active ? 1 : 0.78}
                 />
-                {up.ok && (
+                {animateWires && up.ok && (
                   <circle r="3.2" fill="#38bdf8">
                     <animateMotion dur={`${2.6 + idx * 0.7}s`} repeatCount="indefinite" path={d} />
                   </circle>
@@ -702,7 +734,7 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = ({
                   strokeDasharray={rt.online ? undefined : '6 5'}
                   opacity={isSel ? 1 : 0.84}
                 />
-                {rt.online && (
+                {animateWires && rt.online && (
                   <circle r="3.2" fill={rt.kind === 'probes' ? '#22d3ee' : '#38bdf8'}>
                     <animateMotion dur={`${2.2 + (idx % 5) * 0.45}s`} repeatCount="indefinite" path={d} />
                   </circle>
@@ -883,6 +915,7 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = ({
             )
           })}
         </svg>
+        )}
       </div>
 
       {/* Pure-Network Live Node Inspector Bar */}
@@ -987,4 +1020,4 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = ({
       </div>
     </div>
   )
-}
+})
