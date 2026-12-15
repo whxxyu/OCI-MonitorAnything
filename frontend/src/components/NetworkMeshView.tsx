@@ -150,7 +150,7 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
   const hubCity = shortCity(hubNode?.region || interconnect?.hub_region, lang) || hubNode?.id || 'Hub'
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       {/* 1. Adaptive Connectivity & RTT Backbone */}
       <section className="aurora-card rounded-2xl p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -533,9 +533,9 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
       </section>
 
       {/* 3. Time-Series Network & TCP Connections Charts */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
+      <section className="space-y-3 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0 max-w-full">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
               <Network className="h-3.5 w-3.5 text-cyan-400" />
               {L('Traffic Telemetry', 'Telemetri Trafik')}
@@ -567,7 +567,7 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
             <div className="inline-flex p-0.5 rounded-lg aurora-elevated">
               {RANGES.map((r) => (
                 <button
@@ -619,9 +619,9 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
       </section>
 
       {/* 4. Fleet Listening Ports Directory (ss) */}
-      <section className="aurora-card rounded-2xl p-5 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-          <div>
+      <section className="aurora-card rounded-2xl p-5 space-y-4 min-w-0">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 min-w-0">
+          <div className="min-w-0">
             <h3 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
               <Radio className="h-4 w-4 text-sky-400" />
               {L('Listening Ports & Network Exposure', 'Daftar Port Terbuka & Akses Jaringan')}
@@ -633,7 +633,7 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
             {nodes.length > 1 && (
               <div className="max-w-full overflow-x-auto no-scrollbar">
                 <div className="inline-flex w-max p-0.5 rounded-lg aurora-elevated text-[11px] font-mono">
