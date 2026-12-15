@@ -32,6 +32,16 @@ function hCurve(x1: number, y1: number, x2: number, y2: number): string {
   return `M ${x1} ${y1} C ${c1x} ${y1}, ${c2x} ${y2}, ${x2} ${y2}`
 }
 
+function hCurvePoint(x1: number, y1: number, x2: number, y2: number, t: number): { x: number; y: number } {
+  const dx = Math.abs(x2 - x1) * 0.48
+  const c1x = x2 >= x1 ? x1 + dx : x1 - dx
+  const c2x = x2 >= x1 ? x2 - dx : x2 + dx
+  const u = 1 - t
+  const x = u * u * u * x1 + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * x2
+  const y = u * u * u * y1 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y2
+  return { x, y }
+}
+
 function vCurve(x1: number, y1: number, x2: number, y2: number): string {
   const dy = Math.abs(y2 - y1) * 0.55
   return `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`
@@ -182,20 +192,20 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = ({
   }
 
   // Desktop SVG geometry (horizontal 3-column graph; scales cleanly from 1 to 20+ instances)
-  const DW = 920
+  const DW = 960
   const dCompact = targets.length >= 4
-  const dRowStep = targets.length > 6 ? 70 : 80
+  const dRowStep = targets.length > 6 ? 72 : 84
   const dCardH = targets.length > 6 ? 54 : 62
-  const DH = Math.max(296, 88 + Math.max(2, targets.length) * dRowStep)
-  const dHubX = 450
+  const DH = Math.max(304, 92 + Math.max(2, targets.length) * dRowStep)
+  const dHubX = 436
   const dHubY = DH / 2
-  const dLeftX = 130
-  const dRightX = 792
+  const dLeftX = 118
+  const dRightX = 836
   const dLeftSpread = Math.min(110, DH * 0.22)
   const dLeftY = [dHubY - dLeftSpread, dHubY + dLeftSpread]
   const dRightY = targets.map((_, idx) => {
     if (targets.length === 1) return dHubY
-    const pad = dCompact ? 50 : 64
+    const pad = dCompact ? 52 : 64
     return pad + ((DH - pad * 2) * idx) / (targets.length - 1)
   })
 
@@ -678,10 +688,10 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = ({
               : isSel
               ? '#38bdf8'
               : 'url(#d-wire-ok)'
-            // Place RTT pill closer to destination card when many nodes exist so pills never collide near the Hub
-            const t = dCompact ? 0.72 : 0.5
-            const pillX = dHubX + 114 + (dRightX - 104 - (dHubX + 114)) * t
-            const pillY = dCompact ? ry : (dHubY + ry) / 2
+            // Place RTT pill cleanly along the actual cubic Bezier curve with generous visible wire on both ends
+            const pt = hCurvePoint(dHubX + 114, dHubY, dRightX - 104, ry, dCompact ? 0.56 : 0.5)
+            const pillX = pt.x
+            const pillY = pt.y
             return (
               <g key={`d-edge-r-${rt.id}`}>
                 <path
