@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -743,7 +744,24 @@ WHERE node_id=? AND source='docker' AND status IN ('active','acknowledged')`, no
 }
 
 func (s *Store) AcknowledgeAlert(id int64) error {
-	_, err := s.db.Exec(`UPDATE alerts SET status='acknowledged', updated_ts=? WHERE id=? AND status='active'`, time.Now().Unix(), id)
+	now := time.Now().Unix()
+	var source, ruleKey string
+	if err := s.db.QueryRow(`SELECT source, rule_key FROM alerts WHERE id=?`, id).Scan(&source, &ruleKey); err != nil {
+		if err == sql.ErrNoRows {
+			return nil
+		}
+		return err
+	}
+	// Informational SSH login notices are point-in-time security events: once the operator
+	// confirms ("Mark as read / Ack"), resolve them directly instead of leaving them stuck active.
+	if source == "ssh-watchdog" || strings.HasPrefix(ruleKey, "ssh_login:") {
+		_, err := s.db.Exec(
+			`UPDATE alerts SET status='resolved', resolved_at=COALESCE(resolved_at, ?), updated_ts=? WHERE id=? AND status IN ('active','acknowledged')`,
+			now, now, id,
+		)
+		return err
+	}
+	_, err := s.db.Exec(`UPDATE alerts SET status='acknowledged', updated_ts=? WHERE id=? AND status='active'`, now, id)
 	return err
 }
 
@@ -1094,33 +1112,39 @@ func (s *Store) ComputeIncidentMetrics() protocol.IncidentMetrics {
 	now := time.Now().Unix()
 	since30d := now - 30*86400
 	var out protocol.IncidentMetrics
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM alerts WHERE status IN ('active','acknowledged')`).Scan(&out.ActiveCount)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM alerts WHERE status='active'`).Scan(&out.ActiveCount)
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM maintenance_windows WHERE starts_at <= ? AND ends_at > ?`, now, now).Scan(&out.ActiveSilences)
 
 	rows, err := s.db.Query(`
-SELECT ts, resolved_at FROM alerts
+SELECT ts, resolved_at, source FROM alerts
 WHERE status='resolved' AND resolved_at IS NOT NULL AND resolved_at >= ts AND ts >= ?`, since30d)
 	if err != nil {
 		return out
 	}
 	defer rows.Close()
 	var sumSec int64
+	var mttrCount int64
 	for rows.Next() {
 		var startTS, resTS int64
-		if err := rows.Scan(&startTS, &resTS); err == nil {
+		var src string
+		if err := rows.Scan(&startTS, &resTS, &src); err == nil {
+			out.Resolved30dCount++
+			if src == "ssh-watchdog" {
+				continue
+			}
 			dur := resTS - startTS
 			if dur < 1 {
 				dur = 1
 			}
-			out.Resolved30dCount++
+			mttrCount++
 			sumSec += dur
 			if dur > out.LongestSec {
 				out.LongestSec = dur
 			}
 		}
 	}
-	if out.Resolved30dCount > 0 {
-		out.AvgMTTRSec = sumSec / int64(out.Resolved30dCount)
+	if mttrCount > 0 {
+		out.AvgMTTRSec = sumSec / mttrCount
 	}
 	return out
 }

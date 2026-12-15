@@ -2018,6 +2018,7 @@ func (h *Hub) AckAlert(alertID int64, actor string) error {
 		return err
 	}
 	_ = h.store.InsertAudit(actor, "bot-api", "alert.ack", fmt.Sprintf("alert#%d", alertID), "ok", "acknowledged")
+	h.broadcastOverview()
 	return nil
 }
 
@@ -2390,6 +2391,7 @@ func (h *Hub) handleAlertItem(w http.ResponseWriter, r *http.Request, user strin
 			return
 		}
 		h.recordAudit(user, auth.ClientIP(r), "alert.ack", fmt.Sprintf("alert#%d", id), "ok", "")
+		h.broadcastOverview()
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}

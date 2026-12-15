@@ -61,6 +61,13 @@ function formatPastDetail(detail: string): string {
     .replace(/\bstate is\b/gi, 'was')
 }
 
+function maskDetailIPs(detail: string, masked: boolean): string {
+  if (!detail || !masked) return detail
+  return detail
+    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '•••.•••.•••.•••')
+    .replace(/\b(?:[0-9a-fA-F]{1,4}:){2,}[0-9a-fA-F:]+\b/g, '••••:••••:••••')
+}
+
 function fmtSecondsHuman(sec: number, L: (en: string, id: string) => string): string {
   if (!sec || sec <= 0) return '—'
   if (sec < 60) return `${sec}${L('s', 'd')}`
@@ -211,6 +218,9 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
   const totalFailedSSH = nodes.reduce((acc, n) => acc + (n.live?.security?.failed_ssh_24h ?? 0), 0)
   const totalBanned = nodes.reduce((acc, n) => acc + (n.live?.security?.fail2ban_banned ?? 0), 0)
   const activeIncidents = alerts.filter((a) => a.status !== 'resolved').length
+  const realActiveAlerts = alerts.filter(
+    (a) => a.status !== 'resolved' && a.severity !== 'info' && a.source !== 'ssh-watchdog'
+  ).length
   const resolvedCount = alerts.length - activeIncidents
   const anyReboot = nodes.some((n) => n.live?.security?.reboot_required)
 
@@ -292,10 +302,10 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
           </div>
           <div
             className={`text-xl font-bold font-mono mt-1 tabular ${
-              activeIncidents > 0 ? 'text-amber-400' : 'text-[var(--text-primary)]'
+              realActiveAlerts > 0 ? 'text-amber-400' : 'text-[var(--text-primary)]'
             }`}
           >
-            {activeIncidents}
+            {realActiveAlerts}
           </div>
         </div>
         <div className="p-4 border-b lg:border-b-0 lg:border-r border-[var(--border-subtle)]">
@@ -463,7 +473,15 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono">
           <div className="aurora-elevated rounded-xl px-3 py-2.5">
             <div className="text-[10px] uppercase text-[var(--text-muted)]">{L('Active Now', 'Aktif')}</div>
-            <div className={`text-sm font-bold mt-0.5 tabular ${activeIncidents > 0 ? 'text-amber-400' : 'text-[var(--text-primary)]'}`}>
+            <div
+              className={`text-sm font-bold mt-0.5 tabular ${
+                realActiveAlerts > 0
+                  ? 'text-amber-400'
+                  : activeIncidents > 0
+                  ? 'text-sky-400'
+                  : 'text-[var(--text-primary)]'
+              }`}
+            >
               {activeIncidents}
             </div>
           </div>
@@ -606,14 +624,20 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
           <div className="divide-y divide-[var(--border-subtle)]">
             {filteredAlerts.slice(0, 15).map((a) => {
               const isResolved = a.status === 'resolved'
-              const durLabel = isResolved ? fmtAlertDuration(a.ts, a.resolved_at, L) : ''
+              const isAcked = a.status === 'acknowledged'
+              const isSSH = a.source === 'ssh-watchdog'
+              const isInfo = a.severity === 'info' || isSSH
+              const durLabel = isResolved && !isSSH ? fmtAlertDuration(a.ts, a.resolved_at, L) : ''
+              const safeDetail = maskDetailIPs(a.detail, masked)
+              const safePastDetail = maskDetailIPs(formatPastDetail(a.detail), masked)
+              const showAckBtn = a.status === 'active' || (isSSH && !isResolved)
               return (
                 <div key={a.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
                       <span
                         className={`px-2 py-0.5 rounded font-bold uppercase ${
-                          isResolved
+                          isResolved || isAcked || isInfo
                             ? 'bg-sky-400/12 text-sky-300'
                             : a.severity === 'critical'
                             ? 'bg-rose-500/15 text-rose-400'
@@ -621,7 +645,13 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
                         }`}
                       >
                         {isResolved
-                          ? L('resolved', 'teratasi')
+                          ? isSSH
+                            ? L('verified', 'terverifikasi')
+                            : L('resolved', 'teratasi')
+                          : isAcked
+                          ? L('acknowledged', 'ditandai')
+                          : isSSH
+                          ? L('ssh notice', 'info ssh')
                           : a.severity === 'critical'
                           ? L('critical', 'kritis')
                           : L('warning', 'peringatan')}
@@ -641,6 +671,8 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
                     >
                       {isResolved ? (
                         <CheckCircle2 className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+                      ) : isInfo || isAcked ? (
+                        <Shield className="h-3.5 w-3.5 text-sky-400 shrink-0" />
                       ) : (
                         <ShieldAlert className="h-3.5 w-3.5 text-amber-400 shrink-0" />
                       )}
@@ -649,25 +681,42 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
                     {isResolved ? (
                       <div className="text-xs space-y-0.5">
                         <div className="text-sky-300/90 font-medium">
-                          {L('Recovered and operating normally.', 'Sudah pulih dan berjalan normal.')}
+                          {isSSH
+                            ? L('SSH login verified / session ended.', 'Login SSH terverifikasi / sesi selesai.')
+                            : L('Recovered and operating normally.', 'Sudah pulih dan berjalan normal.')}
                         </div>
                         <div className="text-[11px] text-[var(--text-muted)]">
-                          {L('Initial event:', 'Riwayat awal:')} {formatPastDetail(a.detail)}
+                          {L('Initial event:', 'Riwayat awal:')} {safePastDetail}
                         </div>
                       </div>
                     ) : (
-                      <div className="text-xs text-[var(--text-muted)]">{a.detail}</div>
+                      <div className="text-xs text-[var(--text-muted)]">{safeDetail}</div>
                     )}
                   </div>
-                  {a.status === 'active' && (
+                  {showAckBtn && (
                     <button
                       onClick={async () => {
-                        await api.ackAlert(a.id)
-                        onUpdated()
+                        try {
+                          const res = await api.ackAlert(a.id)
+                          onNotify?.(
+                            res.message ||
+                              (isSSH
+                                ? L('SSH login marked as verified.', 'Login SSH ditandai aman.')
+                                : L('Alert acknowledged.', 'Peringatan ditandai sudah dibaca.'))
+                          )
+                          onUpdated()
+                        } catch (err) {
+                          onNotify?.(
+                            err instanceof Error
+                              ? err.message
+                              : L('Failed to acknowledge alert.', 'Gagal menandai peringatan.')
+                          )
+                        }
                       }}
-                      className="px-3 py-1.5 rounded-lg text-xs font-mono aurora-elevated inline-flex items-center gap-1 cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg text-xs font-mono aurora-elevated hover:border-sky-400/40 inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <Check className="h-3.5 w-3.5 text-sky-400" /> {L('Acknowledge', 'Konfirmasi')}
+                      <Check className="h-3.5 w-3.5 text-sky-400" />{' '}
+                      {isSSH ? L('Mark Safe', 'Tandai Aman') : L('Acknowledge', 'Tandai')}
                     </button>
                   )}
                 </div>

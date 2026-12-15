@@ -262,7 +262,7 @@ func (e *Engine) triggerWithAction(ruleKey, severity, nodeID, source, title, det
 	if err != nil || rec == nil {
 		return
 	}
-	if isNew && (severity == "critical" || severity == "warning") {
+	if isNew && (severity == "critical" || severity == "warning" || source == "ssh-watchdog") {
 		if silenced, _ := e.store.IsUnderMaintenance(nodeID); silenced {
 			return
 		}
@@ -570,7 +570,7 @@ func (e *Engine) EvaluateSSH(nodeID string, sessions []protocol.SSHSession) {
 			if existing, err := e.store.ListAlerts(100); err == nil {
 				prefix := "ssh_login:" + nodeID + ":"
 				for _, a := range existing {
-					if a.Status != "active" || !strings.HasPrefix(a.RuleKey, prefix) {
+					if a.Status == "resolved" || !strings.HasPrefix(a.RuleKey, prefix) {
 						continue
 					}
 					rest := strings.TrimPrefix(a.RuleKey, prefix)
@@ -627,7 +627,7 @@ func (e *Engine) EvaluateSSH(nodeID string, sessions []protocol.SSHSession) {
 		if s.ISP != "" {
 			isp = " · " + s.ISP
 		}
-		e.trigger(ruleKey, "warning", nodeID, "ssh-watchdog",
+		e.trigger(ruleKey, "info", nodeID, "ssh-watchdog",
 			fmt.Sprintf(telegram.L("SSH login detected: %s@%s", "Login SSH baru terdeteksi: %s@%s"), s.User, nodeID),
 			fmt.Sprintf(telegram.L("Remote IP %s%s%s on %s", "IP asal %s%s%s pada %s"), s.From, loc, isp, s.TTY))
 	}

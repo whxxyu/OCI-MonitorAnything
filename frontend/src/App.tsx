@@ -266,21 +266,23 @@ const AppShell: React.FC<{
     return () => document.removeEventListener('mousedown', onDown)
   }, [bellOpen])
 
-  // Dynamic Tab Title & Alert Favicon Badge
-  const activeAlertsCount = overview?.summary.alerts_active ?? 0
+  // Dynamic Tab Title & Alert Favicon Badge (only alarm on real warning/critical incidents, not calm SSH info notices)
+  const incidentAlertsCount = (overview?.alerts ?? []).filter(
+    (a) => a.status === 'active' && a.severity !== 'info' && a.source !== 'ssh-watchdog'
+  ).length
   const criticalAlertsCount = overview?.summary.alerts_critical ?? 0
   const resolvedAppName = appConfig?.app_name || 'OCI-MonitorAnything'
   useEffect(() => {
-    if (activeAlertsCount > 0) {
-      document.title = `(${activeAlertsCount}) ${criticalAlertsCount > 0 ? 'ALERT' : 'WARN'} · ${resolvedAppName}`
+    if (incidentAlertsCount > 0) {
+      document.title = `(${incidentAlertsCount}) ${criticalAlertsCount > 0 ? 'ALERT' : 'WARN'} · ${resolvedAppName}`
     } else {
       document.title = resolvedAppName
     }
     const svgIcon = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]')
     if (svgIcon) {
-      svgIcon.href = activeAlertsCount > 0 ? ALERT_FAVICON_URI : '/favicon.svg'
+      svgIcon.href = incidentAlertsCount > 0 ? ALERT_FAVICON_URI : '/favicon.svg'
     }
-  }, [activeAlertsCount, criticalAlertsCount, resolvedAppName])
+  }, [incidentAlertsCount, criticalAlertsCount, resolvedAppName])
 
   const notify = (msg: string, tone?: ToastTone, durationMs?: number) => {
     if (!msg) return
@@ -590,7 +592,11 @@ const AppShell: React.FC<{
   const renderBadge = (id: NavTab) => {
     if (id === 'security' && activeAlerts > 0) {
       return (
-        <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-rose-500 text-white">
+        <span
+          className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold text-white ${
+            incidentAlertsCount > 0 ? 'bg-rose-500' : 'bg-sky-500'
+          }`}
+        >
           {activeAlerts}
         </span>
       )
@@ -955,21 +961,27 @@ const AppShell: React.FC<{
                 aria-label={L('Notifications', 'Notifikasi')}
                 aria-expanded={bellOpen}
                 title={
-                  activeAlerts > 0
-                    ? L(`${activeAlerts} active alert(s)`, `${activeAlerts} peringatan aktif`)
+                  incidentAlertsCount > 0
+                    ? L(`${incidentAlertsCount} active alert(s)`, `${incidentAlertsCount} peringatan aktif`)
+                    : activeAlerts > 0
+                    ? L(`${activeAlerts} unread notice(s)`, `${activeAlerts} notifikasi belum dibaca`)
                     : L('Notifications — all clear', 'Notifikasi — semua aman')
                 }
                 className={`relative h-8 w-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
-                  activeAlerts > 0
+                  incidentAlertsCount > 0
                     ? 'bg-rose-500/15 border border-rose-500/35 text-rose-300 hover:bg-rose-500/20'
-                    : bellOpen
-                    ? 'bg-sky-500/15 border border-sky-400/35 text-sky-300'
+                    : activeAlerts > 0 || bellOpen
+                    ? 'bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/20'
                     : 'ghost-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <Bell className="h-3.5 w-3.5" />
                 {activeAlerts > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-mono font-bold flex items-center justify-center">
+                  <span
+                    className={`absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-white text-[9.5px] font-mono font-bold flex items-center justify-center ${
+                      incidentAlertsCount > 0 ? 'bg-rose-500' : 'bg-sky-500'
+                    }`}
+                  >
                     {activeAlerts > 9 ? '9+' : activeAlerts}
                   </span>
                 )}
@@ -1239,7 +1251,11 @@ const AppShell: React.FC<{
             <LayoutGrid className="h-4 w-4" />
             <span>Menu</span>
             {activeAlerts > 0 && (
-              <span className="absolute top-0.5 right-3 h-2 w-2 rounded-full bg-rose-500" />
+              <span
+                className={`absolute top-0.5 right-3 h-2 w-2 rounded-full ${
+                  incidentAlertsCount > 0 ? 'bg-rose-500' : 'bg-sky-400'
+                }`}
+              />
             )}
           </button>
         </div>

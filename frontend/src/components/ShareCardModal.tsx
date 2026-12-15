@@ -217,11 +217,14 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
     ctx.font = '600 12px "JetBrains Mono", monospace'
     ctx.fillText('HEALTH SCORE', cx, cy + 36)
 
+    const incidentAlertCount = (data.alerts ?? []).filter(
+      (a) => a.status === 'active' && a.severity !== 'info' && a.source !== 'ssh-watchdog'
+    ).length
     const statusBadge =
-      summary.alerts_active === 0
+      incidentAlertCount === 0
         ? 'ALL SYSTEMS OPERATIONAL'
-        : `${summary.alerts_active} ACTIVE ALERT${summary.alerts_active > 1 ? 'S' : ''}`
-    ctx.fillStyle = summary.alerts_active === 0 ? '#38bdf8' : '#fbbf24'
+        : `${incidentAlertCount} ACTIVE ALERT${incidentAlertCount > 1 ? 'S' : ''}`
+    ctx.fillStyle = incidentAlertCount === 0 ? '#38bdf8' : '#fbbf24'
     ctx.font = '600 13px "JetBrains Mono", monospace'
     ctx.fillText(statusBadge, cx, 398)
     ctx.textAlign = 'left'

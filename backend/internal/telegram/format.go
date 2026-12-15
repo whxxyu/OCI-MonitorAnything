@@ -1383,17 +1383,26 @@ func FormatSettings(snap FleetSnapshot) string {
 
 func FormatAlertCard(rec protocol.AlertRecord, ackedBy, actionNote string) string {
 	c := GetConfig()
+	isSSH := rec.Source == "ssh-watchdog" || strings.HasPrefix(rec.RuleKey, "ssh_login:")
 	icon := "⚠️"
 	badge := L("SYSTEM WARNING", "PERINGATAN SISTEM")
 	sevLbl := L("WARNING", "PERINGATAN")
-	if rec.Severity == "critical" {
+	if isSSH {
+		icon = "🔐"
+		badge = L("SSH SECURITY NOTICE", "INFO LOGIN SSH")
+		sevLbl = L("SSH", "SSH")
+	} else if rec.Severity == "critical" {
 		icon = "🚨"
 		badge = L("CRITICAL ALERT", "PERINGATAN KRITIS")
 		sevLbl = L("CRITICAL", "KRITIS")
 	}
 	if rec.Status == "resolved" {
 		icon = "✅"
-		badge = L("RESOLVED", "SUDAH TERATASI")
+		if isSSH {
+			badge = L("SSH VERIFIED", "LOGIN SSH TERVERIFIKASI")
+		} else {
+			badge = L("RESOLVED", "SUDAH TERATASI")
+		}
 	} else if ackedBy != "" {
 		icon = "☑️"
 		badge = L("HANDLED · ", "DITANGANI · ") + sevLbl
@@ -1411,7 +1420,11 @@ func FormatAlertCard(rec protocol.AlertRecord, ackedBy, actionNote string) strin
 	sb.WriteString(fmt.Sprintf(`<tr><th>%s</th><td colspan="3"><code>%s</code></td></tr>`, L("Rule", "Aturan"), EscapeHTML(rec.RuleKey)))
 	if rec.Status == "resolved" && rec.ResolvedAt != nil && rec.TS > 0 {
 		dur := fmtDuration(time.Duration(*rec.ResolvedAt-rec.TS) * time.Second)
-		sb.WriteString(fmt.Sprintf(`<tr><th>%s</th><td colspan="3"><b>%s</b> (%s)</td></tr>`, L("Status", "Status"), L("Recovered automatically", "Pulih normal"), EscapeHTML(dur)))
+		resText := L("Recovered automatically", "Pulih normal")
+		if isSSH {
+			resText = L("Verified / session ended", "Terverifikasi / sesi selesai")
+		}
+		sb.WriteString(fmt.Sprintf(`<tr><th>%s</th><td colspan="3"><b>%s</b> (%s)</td></tr>`, L("Status", "Status"), resText, EscapeHTML(dur)))
 	}
 	if ackedBy != "" {
 		sb.WriteString(fmt.Sprintf(`<tr><th>%s</th><td colspan="3"><b>%s</b></td></tr>`, L("Handled By", "Ditangani Oleh"), EscapeHTML(ackedBy)))

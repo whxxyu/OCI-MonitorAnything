@@ -692,9 +692,17 @@ func (b *Bot) handleCallback(ctx context.Context, cb *CallbackQuery) {
 			_ = b.client.AnswerCallbackQuery(ctx, cb.ID, L("Failed: ", "Gagal: ")+err.Error(), true)
 			return
 		}
-		ackAsync(L("Marked as handled ✓", "Ditandai sedang ditangani ✓"))
-		rec.Status = "acknowledged"
-		b.editRichSafe(ctx, chatStr, msgID, FormatAlertCard(*rec, actor, ""), AlertKeyboard(alertID, true, ""))
+		if rec.Source == "ssh-watchdog" || strings.HasPrefix(rec.RuleKey, "ssh_login:") {
+			ackAsync(L("SSH login verified ✓", "Login SSH terverifikasi ✓"))
+			now := time.Now().Unix()
+			rec.Status = "resolved"
+			rec.ResolvedAt = &now
+			b.editRichSafe(ctx, chatStr, msgID, FormatAlertCard(*rec, actor, ""), AlertKeyboard(0, true, ""))
+		} else {
+			ackAsync(L("Marked as handled ✓", "Ditandai sedang ditangani ✓"))
+			rec.Status = "acknowledged"
+			b.editRichSafe(ctx, chatStr, msgID, FormatAlertCard(*rec, actor, ""), AlertKeyboard(alertID, true, ""))
+		}
 
 	case strings.HasPrefix(data, "asvc:"):
 		idStr := strings.TrimPrefix(data, "asvc:")

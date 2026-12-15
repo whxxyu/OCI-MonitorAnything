@@ -82,6 +82,10 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = React.memo(
   }, [open, activeCount])
 
   const activeList = useMemo(() => alerts.filter((a) => a.status === 'active'), [alerts])
+  const hasRealIncident = useMemo(
+    () => activeList.some((a) => a.severity !== 'info' && a.source !== 'ssh-watchdog'),
+    [activeList]
+  )
   const hasResolved = useMemo(() => alerts.some((a) => a.status === 'resolved'), [alerts])
   const visibleAlerts = useMemo(
     () => (filter === 'active' ? activeList : alerts).slice(0, 15),
@@ -122,7 +126,14 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = React.memo(
     setBusyId(a.id)
     try {
       const res = await api.ackAlert(a.id)
-      onNotify(res.message || L('Alert marked as read.', 'Notifikasi ditandai sudah dibaca.'), 'success')
+      const isSSH = a.source === 'ssh-watchdog'
+      onNotify(
+        res.message ||
+          (isSSH
+            ? L('SSH login marked as verified.', 'Login SSH ditandai aman.')
+            : L('Alert marked as read.', 'Notifikasi ditandai sudah dibaca.')),
+        'success'
+      )
       await onUpdated()
     } catch (err) {
       onNotify(err instanceof Error ? err.message : L('Failed to acknowledge alert.', 'Gagal menandai notifikasi.'), 'error')
@@ -193,7 +204,13 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = React.memo(
               {L('Notifications', 'Notifikasi')}
             </span>
             {activeCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-rose-500/18 text-rose-300 border border-rose-500/30">
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                  hasRealIncident
+                    ? 'bg-rose-500/18 text-rose-300 border-rose-500/30'
+                    : 'bg-sky-500/15 text-sky-300 border-sky-400/30'
+                }`}
+              >
                 {activeCount}
               </span>
             )}
@@ -306,21 +323,29 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = React.memo(
               const isResolved = a.status === 'resolved'
               const isActive = a.status === 'active'
               const isCrit = a.severity === 'critical'
+              const isSSH = a.source === 'ssh-watchdog'
+              const isInfo = a.severity === 'info' || isSSH
               const iconBoxCls = isResolved
                 ? 'bg-slate-500/12 border-slate-500/20 text-[var(--text-muted)]'
                 : isCrit
                 ? 'bg-rose-500/14 border-rose-500/30 text-rose-400'
+                : isInfo
+                ? 'bg-sky-500/14 border-sky-400/30 text-sky-400'
                 : 'bg-amber-500/14 border-amber-500/30 text-amber-400'
               const accentBarCls = isResolved
                 ? 'bg-transparent'
                 : isActive && isCrit
                 ? 'bg-rose-500'
+                : isActive && isInfo
+                ? 'bg-sky-400'
                 : isActive
                 ? 'bg-amber-400'
                 : 'bg-sky-400/45'
               const cleanDetail = a.detail
                 ? masked
-                  ? a.detail.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '•••.•••.•••.•••')
+                  ? a.detail
+                      .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '•••.•••.•••.•••')
+                      .replace(/\b(?:[0-9a-fA-F]{1,4}:){2,}[0-9a-fA-F:]+\b/g, '••••:••••:••••')
                   : a.detail
                 : ''
 
@@ -386,16 +411,22 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = React.memo(
                           isActive
                             ? isCrit
                               ? 'text-rose-400 font-semibold'
+                              : isInfo
+                              ? 'text-sky-400 font-semibold'
                               : 'text-amber-400 font-semibold'
                             : a.status === 'acknowledged'
-                            ? 'text-amber-300'
+                            ? 'text-sky-300'
                             : 'text-sky-400'
                         }
                       >
                         {isActive
-                          ? L('Active', 'Aktif')
+                          ? isInfo
+                            ? L('Info', 'Info')
+                            : L('Active', 'Aktif')
                           : a.status === 'acknowledged'
                           ? L('Read', 'Ditandai')
+                          : isSSH
+                          ? L('Verified', 'Terverifikasi')
                           : L('Resolved', 'Teratasi')}
                       </span>
                     </div>

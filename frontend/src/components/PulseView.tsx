@@ -111,7 +111,11 @@ export const PulseView: React.FC<PulseViewProps> = memo(
     }
     const { summary, nodes, probes, alerts, interconnect, recent_audit } = data
     const score = summary.health_score ?? 100
-    const activeAlerts = alerts.filter((a) => a.status !== 'resolved')
+    // Only surface unacknowledged real system/endpoint/cost incidents on Overview;
+    // SSH login notices stay in the Bell & Security log without turning the dashboard yellow.
+    const activeAlerts = alerts.filter(
+      (a) => a.status === 'active' && a.severity !== 'info' && a.source !== 'ssh-watchdog'
+    )
     const sslList = probes
       .map((p) => p.latest?.ssl_days_left)
       .filter((d): d is number => d !== null && d !== undefined)

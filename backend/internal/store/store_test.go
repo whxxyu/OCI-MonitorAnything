@@ -69,3 +69,48 @@ func TestDeleteProbeCleansAlertsAndResults(t *testing.T) {
 		t.Fatalf("expected deleted probe alerts cleaned and surviving alert intact, got %+v", alerts)
 	}
 }
+
+func TestAcknowledgeAlertResolvesSSHAndKeepsOutagesAcked(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "ack-ssh.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	sshRec, _, err := st.UpsertAlert("ssh_login:oracle-sg:root:203.0.113.5", "info", "oracle-sg", "ssh-watchdog", "SSH login", "IP 203.0.113.5")
+	if err != nil || sshRec == nil {
+		t.Fatalf("UpsertAlert ssh: %v", err)
+	}
+	svcRec, _, err := st.UpsertAlert("svc_down:oracle-id:nginx.service", "critical", "oracle-id", "systemd", "Service down", "failed")
+	if err != nil || svcRec == nil {
+		t.Fatalf("UpsertAlert svc: %v", err)
+	}
+
+	if err := st.AcknowledgeAlert(sshRec.ID); err != nil {
+		t.Fatalf("AcknowledgeAlert ssh: %v", err)
+	}
+	if err := st.AcknowledgeAlert(svcRec.ID); err != nil {
+		t.Fatalf("AcknowledgeAlert svc: %v", err)
+	}
+
+	gotSSH, _ := st.GetAlertByID(sshRec.ID)
+	if gotSSH == nil || gotSSH.Status != "resolved" || gotSSH.ResolvedAt == nil {
+		t.Fatalf("expected ssh-watchdog ack to resolve directly, got %+v", gotSSH)
+	}
+	gotSvc, _ := st.GetAlertByID(svcRec.ID)
+	if gotSvc == nil || gotSvc.Status != "acknowledged" {
+		t.Fatalf("expected systemd outage ack to become acknowledged, got %+v", gotSvc)
+	}
+
+	// Verify MTTR excludes ssh-watchdog sessions so long SSH/tmux work never distorts outage MTTR
+	now := time.Now().Unix()
+	_ = st.SeedDemoAlert("ssh_login:oracle-sg:root:203.0.113.9", "info", "oracle-sg", "ssh-watchdog", "SSH", "long tmux", now-7200, now)
+	_ = st.SeedDemoAlert("probe_down:99", "critical", "oracle-id", "prober", "Endpoint down", "502", now-60, now)
+	metrics := st.ComputeIncidentMetrics()
+	if metrics.AvgMTTRSec != 60 {
+		t.Fatalf("expected AvgMTTRSec=60 (excluding 7200s SSH session), got %d", metrics.AvgMTTRSec)
+	}
+	if metrics.ActiveCount != 0 {
+		t.Fatalf("expected ActiveCount=0 (all active alerts acknowledged or resolved), got %d", metrics.ActiveCount)
+	}
+}

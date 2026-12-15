@@ -114,16 +114,19 @@ func TestSSHWatchdogBaselineAndNewSession(t *testing.T) {
 		t.Fatalf("expected cooldown to suppress burst re-alert from same IP, got %d alerts", len(alerts))
 	}
 
-	// Simulate Hub restart with stale active ssh_login alert left in SQLite -> baseline frame must auto-resolve it
-	if _, _, err := st.UpsertAlert("ssh_login:oracle-sg:root:203.0.113.99", "warning", "oracle-sg", "ssh-watchdog", "SSH login", "stale"); err != nil {
+	// Simulate Hub restart with stale active AND acknowledged ssh_login alerts left in SQLite -> baseline frame must auto-resolve both
+	if _, _, err := st.UpsertAlert("ssh_login:oracle-sg:root:203.0.113.99", "info", "oracle-sg", "ssh-watchdog", "SSH login", "stale"); err != nil {
 		t.Fatalf("UpsertAlert: %v", err)
+	}
+	if _, _, err := st.UpsertAlert("ssh_login:oracle-sg:root:203.0.113.98", "warning", "oracle-sg", "ssh-watchdog", "SSH login legacy", "stale ack"); err != nil {
+		t.Fatalf("UpsertAlert legacy: %v", err)
 	}
 	engRestarted := NewEngine(st, nil, false)
 	engRestarted.EvaluateSSH("oracle-sg", nil)
 	alerts, _ = st.ListAlerts(10)
 	for _, a := range alerts {
-		if a.RuleKey == "ssh_login:oracle-sg:root:203.0.113.99" && a.Status != "resolved" {
-			t.Fatalf("expected stale active ssh_login alert to auto-resolve on Hub restart baseline, got %s", a.Status)
+		if (a.RuleKey == "ssh_login:oracle-sg:root:203.0.113.99" || a.RuleKey == "ssh_login:oracle-sg:root:203.0.113.98") && a.Status != "resolved" {
+			t.Fatalf("expected stale ssh_login alert %s to auto-resolve on Hub restart baseline, got %s", a.RuleKey, a.Status)
 		}
 	}
 }
