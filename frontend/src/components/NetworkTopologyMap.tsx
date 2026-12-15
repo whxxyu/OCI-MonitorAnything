@@ -183,9 +183,9 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = ({
 
   // Desktop SVG geometry (horizontal 3-column graph; scales cleanly from 1 to 20+ instances)
   const DW = 920
-  const dCompact = targets.length > 5
-  const dRowStep = dCompact ? 70 : 84
-  const dCardH = dCompact ? 54 : 64
+  const dCompact = targets.length >= 4
+  const dRowStep = targets.length > 6 ? 70 : 80
+  const dCardH = targets.length > 6 ? 54 : 62
   const DH = Math.max(296, 88 + Math.max(2, targets.length) * dRowStep)
   const dHubX = 450
   const dHubY = DH / 2
@@ -256,10 +256,10 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = ({
               <stop offset="0%" stopColor="rgba(56,189,248,0.22)" />
               <stop offset="100%" stopColor="rgba(56,189,248,0)" />
             </radialGradient>
-            <linearGradient id="m-wire-ok" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.45" />
+            <linearGradient id="m-wire-ok" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={MH}>
+              <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.55" />
               <stop offset="50%" stopColor="#38bdf8" stopOpacity="0.95" />
-              <stop offset="100%" stopColor="#22d3ee" stopOpacity="0.7" />
+              <stop offset="100%" stopColor="#22d3ee" stopOpacity="0.8" />
             </linearGradient>
           </defs>
 
@@ -622,10 +622,10 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = ({
               <stop offset="0%" stopColor="rgba(56,189,248,0.22)" />
               <stop offset="100%" stopColor="rgba(56,189,248,0)" />
             </radialGradient>
-            <linearGradient id="d-wire-ok" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.45" />
+            <linearGradient id="d-wire-ok" gradientUnits="userSpaceOnUse" x1={dLeftX} y1="0" x2={dRightX} y2="0">
+              <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.55" />
               <stop offset="50%" stopColor="#38bdf8" stopOpacity="0.95" />
-              <stop offset="100%" stopColor="#22d3ee" stopOpacity="0.65" />
+              <stop offset="100%" stopColor="#22d3ee" stopOpacity="0.8" />
             </linearGradient>
           </defs>
 
