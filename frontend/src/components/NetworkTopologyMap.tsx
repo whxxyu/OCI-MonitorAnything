@@ -184,21 +184,22 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
   })
 
   // Mobile SVG geometry:
-  // - 1 peer (2-instance fleet): symmetric Dual-Region Hero Backbone (matching 264x92 cards)
+  // - 1 peer (2-instance fleet): symmetric Dual-Region Hero Backbone (matching 264x98 cards)
   // - 2 peers (3-instance fleet): symmetric Y-branching vertical graph
   // - 3+ peers (4-10+ server fleet): clean Left-Trunk Tree Bus (zero crossing wires)
   const MW = 360
-  const mTopY = 44
-  const mHubY = 194
+  const mTopY = 46
+  const mHubY = 198
+  const mHubHalfH = 49
   const mUseTreeBus = targets.length >= 3
-  const mBotY = isDualHero ? 378 : 358
-  const mTreeStartY = 278
+  const mBotY = isDualHero ? 386 : 362
+  const mTreeStartY = 284
   const mTreeStep = 66
   const MH = mUseTreeBus
-    ? mTreeStartY + targets.length * mTreeStep + 14
+    ? mTreeStartY + targets.length * mTreeStep + 22
     : isDualHero
-    ? mBotY + 62
-    : mBotY + 50
+    ? mBotY + 75
+    : mBotY + 56
   const mLeftUpX = 92
   const mRightUpX = 268
   const mTrunkX = 28
@@ -248,10 +249,10 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
             {upstream.map((up, idx) => {
               const ux = idx === 0 ? mLeftUpX : mRightUpX
               const hx = idx === 0 ? 142 : 218
-              const d = vCurve(ux, mTopY + 26, hx, mHubY - 46)
+              const d = vCurve(ux, mTopY + 26, hx, mHubY - mHubHalfH)
               const active = selected.kind === 'edge' && selected.target === up.id
               const pillX = (ux + hx) / 2
-              const pillY = (mTopY + 26 + mHubY - 46) / 2
+              const pillY = (mTopY + 26 + mHubY - mHubHalfH) / 2
               return (
                 <g key={`m-edge-u-${up.id}`}>
                   <path
@@ -263,7 +264,7 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
                     opacity={active ? 1 : 0.85}
                   />
                   <circle cx={ux} cy={mTopY + 26} r="2.4" fill={up.ok ? '#38bdf8' : '#f59e0b'} />
-                  <circle cx={hx} cy={mHubY - 46} r="2.4" fill="#38bdf8" />
+                  <circle cx={hx} cy={mHubY - mHubHalfH} r="2.4" fill="#38bdf8" />
                   <g transform={`translate(${pillX}, ${pillY})`}>
                     <rect x="-28" y="-10" width="56" height="20" rx="10" fill="#09101d" stroke="rgba(56,189,248,0.42)" strokeWidth="1" />
                     <text x="0" y="3.5" textAnchor="middle" fill="#7dd3fc" fontSize="9.5" fontFamily="JetBrains Mono, monospace" fontWeight="600">
@@ -279,12 +280,12 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
               targets.map((rt, idx) => {
                 const x = isDualHero ? 180 : idx === 0 ? 92 : 268
                 const hx = isDualHero ? 180 : idx === 0 ? 142 : 218
-                const targetTopY = isDualHero ? mBotY - 46 : mBotY - 31
-                const d = vCurve(hx, mHubY + 46, x, targetTopY)
+                const targetTopY = isDualHero ? mBotY - mHubHalfH : mBotY - 31
+                const d = vCurve(hx, mHubY + mHubHalfH, x, targetTopY)
                 const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
                 const stroke = !rt.online ? '#f43f5e' : isSel ? '#38bdf8' : 'url(#m-wire-ok)'
                 const pillX = (hx + x) / 2
-                const pillY = (mHubY + 46 + targetTopY) / 2
+                const pillY = (mHubY + mHubHalfH + targetTopY) / 2
                 const pillLabel = isDualHero && rt.online ? `⇄ ${rt.rttText} · ${rt.mode}` : rt.rttText
                 const pillW = isDualHero ? 116 : 62
                 return (
@@ -300,7 +301,7 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
                       strokeDasharray={rt.online ? undefined : '5 4'}
                       opacity={isSel || isDualHero ? 1 : 0.88}
                     />
-                    <circle cx={hx} cy={mHubY + 46} r={isDualHero ? 3 : 2.5} fill={rt.online ? '#38bdf8' : '#f43f5e'} />
+                    <circle cx={hx} cy={mHubY + mHubHalfH} r={isDualHero ? 3 : 2.5} fill={rt.online ? '#38bdf8' : '#f43f5e'} />
                     <circle cx={x} cy={targetTopY} r={isDualHero ? 3 : 2.5} fill={rt.online ? '#22d3ee' : '#f43f5e'} />
                     <g transform={`translate(${pillX}, ${pillY})`}>
                       <rect
@@ -333,13 +334,13 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
             {mUseTreeBus && (
               <g>
                 <path
-                  d={`M 92 ${mHubY + 46} C 92 ${mHubY + 62}, ${mTrunkX} ${mHubY + 52}, ${mTrunkX} ${mTreeStartY + 12}`}
+                  d={`M 92 ${mHubY + mHubHalfH} C 92 ${mHubY + mHubHalfH + 16}, ${mTrunkX} ${mHubY + mHubHalfH + 6}, ${mTrunkX} ${mTreeStartY + 12}`}
                   fill="none"
                   stroke="#38bdf8"
                   strokeWidth="2"
                   opacity="0.88"
                 />
-                <circle cx="92" cy={mHubY + 46} r="2.5" fill="#38bdf8" />
+                <circle cx="92" cy={mHubY + mHubHalfH} r="2.5" fill="#38bdf8" />
                 {targets.map((rt, idx) => {
                   const cy = mTreeStartY + idx * mTreeStep + 27
                   const startY = idx === 0 ? mTreeStartY + 10 : mTreeStartY + (idx - 1) * mTreeStep + 27
@@ -367,7 +368,7 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
             {/* Empty single-node target placeholder on Mobile */}
             {targets.length === 0 && (
               <g>
-                <path d={vCurve(180, mHubY + 46, 180, mBotY - 30)} fill="none" stroke="rgba(148,163,184,0.32)" strokeWidth="1.5" strokeDasharray="5 5" />
+                <path d={vCurve(180, mHubY + mHubHalfH, 180, mBotY - 30)} fill="none" stroke="rgba(148,163,184,0.32)" strokeWidth="1.5" strokeDasharray="5 5" />
                 <g
                   transform={`translate(180, ${mBotY})`}
                   onClick={() => onAddNode?.()}
@@ -428,26 +429,26 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
             >
               <rect
                 x="-132"
-                y="-46"
+                y={-mHubHalfH}
                 width="264"
-                height="92"
+                height={mHubHalfH * 2}
                 rx="16"
                 fill="#0d1424"
                 stroke={selected.kind === 'hub' ? '#38bdf8' : 'rgba(56,189,248,0.45)'}
                 strokeWidth={selected.kind === 'hub' ? 2.2 : 1.4}
               />
-              <rect x="-116" y="-35" width="48" height="15" rx="7.5" fill="rgba(56,189,248,0.18)" />
-              <text x="-92" y="-24.5" textAnchor="middle" fill="#7dd3fc" fontSize="9" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+              <rect x="-116" y="-37" width="48" height="15" rx="7.5" fill="rgba(56,189,248,0.18)" />
+              <text x="-92" y="-26.5" textAnchor="middle" fill="#7dd3fc" fontSize="9" fontWeight="700" fontFamily="JetBrains Mono, monospace">
                 {L('HUB', 'PUSAT')}
               </text>
-              <text x="-60" y="-24.5" fill="#94a3b8" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+              <text x="-60" y="-26.5" fill="#94a3b8" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
                 {hubCity}
               </text>
-              <circle cx="112" cy="-27" r="4.5" fill={hubOnline ? '#38bdf8' : '#f43f5e'} />
-              <text x="-116" y="1" fill="#f8fafc" fontSize="14.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+              <circle cx="112" cy="-29" r="4.5" fill={hubOnline ? '#38bdf8' : '#f43f5e'} />
+              <text x="-116" y="-1" fill="#f8fafc" fontSize="14.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
                 {(hubNode?.id || 'hub').slice(0, 22)}
               </text>
-              <text x="-116" y="21" fill="#7dd3fc" fontSize="10" fontFamily="JetBrains Mono, monospace">
+              <text x="-116" y="19" fill="#7dd3fc" fontSize="10" fontFamily="JetBrains Mono, monospace">
                 ↓ {hubRX} · ↑ {hubTX}
               </text>
               <text x="-116" y="36" fill="#94a3b8" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
@@ -455,7 +456,7 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
               </text>
             </g>
 
-            {/* Mobile Mode A Peer Cards (1 peer: symmetric 264x92 Hero Card | 2 peers: 152x62 twin cards) */}
+            {/* Mobile Mode A Peer Cards (1 peer: symmetric 264x98 Hero Card | 2 peers: 152x62 twin cards) */}
             {!mUseTreeBus &&
               targets.map((rt, idx) => {
                 const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
@@ -472,26 +473,26 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
                     >
                       <rect
                         x="-132"
-                        y="-46"
+                        y={-mHubHalfH}
                         width="264"
-                        height="92"
+                        height={mHubHalfH * 2}
                         rx="16"
                         fill="#0c1322"
                         stroke={isSel ? '#38bdf8' : rt.online ? 'rgba(34,211,238,0.42)' : 'rgba(244,63,94,0.5)'}
                         strokeWidth={isSel ? 2.2 : 1.4}
                       />
-                      <rect x="-116" y="-35" width="48" height="15" rx="7.5" fill="rgba(34,211,238,0.16)" />
-                      <text x="-92" y="-24.5" textAnchor="middle" fill="#67e8f9" fontSize="9" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                      <rect x="-116" y="-37" width="48" height="15" rx="7.5" fill="rgba(34,211,238,0.16)" />
+                      <text x="-92" y="-26.5" textAnchor="middle" fill="#67e8f9" fontSize="9" fontWeight="700" fontFamily="JetBrains Mono, monospace">
                         {L('PEER', 'AGEN')}
                       </text>
-                      <text x="-60" y="-24.5" fill="#94a3b8" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+                      <text x="-60" y="-26.5" fill="#94a3b8" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
                         {rt.city}
                       </text>
-                      <circle cx="112" cy="-27" r="4.5" fill={dotColor} />
-                      <text x="-116" y="1" fill="#f8fafc" fontSize="14.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                      <circle cx="112" cy="-29" r="4.5" fill={dotColor} />
+                      <text x="-116" y="-1" fill="#f8fafc" fontSize="14.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
                         {rt.label.slice(0, 22)}
                       </text>
-                      <text x="-116" y="21" fill="#67e8f9" fontSize="10" fontFamily="JetBrains Mono, monospace">
+                      <text x="-116" y="19" fill="#67e8f9" fontSize="10" fontFamily="JetBrains Mono, monospace">
                         ↓ {rt.rx} · ↑ {rt.tx}
                       </text>
                       <text x="-116" y="36" fill="#94a3b8" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
