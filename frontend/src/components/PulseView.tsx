@@ -31,7 +31,8 @@ interface PulseViewProps {
   onShareCard?: () => void
   onAddNode?: () => void
   onUpdated?: () => void
-  onNotify?: (msg: string) => void
+  onNotify?: (msg: string, tone?: 'success' | 'error' | 'warning' | 'info', durationMs?: number) => void
+  onServerDeleted?: (nodeId: string, wasOnline: boolean) => void
   digestBusy: boolean
 }
 
@@ -54,6 +55,7 @@ export const PulseView: React.FC<PulseViewProps> = memo(
     onAddNode,
     onUpdated,
     onNotify,
+    onServerDeleted,
     digestBusy,
   }) => {
     const { lang, L } = useI18n()
@@ -63,14 +65,46 @@ export const PulseView: React.FC<PulseViewProps> = memo(
 
     const confirmDeleteNode = async () => {
       if (!deleteTarget) return
+      const target = deleteTarget
+      const wasOnline = target.status === 'online'
       setDeleting(true)
       try {
-        const res = await api.deleteNode(deleteTarget.id)
-        onNotify?.(res.message || L(`Removed server ${deleteTarget.id}.`, `Server ${deleteTarget.id} berhasil dihapus.`))
+        const res = await api.deleteNode(target.id)
         setDeleteTarget(null)
+        if (res.simulated) {
+          onNotify?.(
+            res.message ||
+              L(
+                'Demo mode: server removal simulated (demo servers stay intact).',
+                'Mode demo: penghapusan server disimulasikan (server demo tetap utuh).'
+              ),
+            'warning'
+          )
+          return
+        }
+        onServerDeleted?.(target.id, wasOnline)
+        if (wasOnline) {
+          onNotify?.(
+            L(
+              `Cleared ${target.id} history. Its agent is still running and will reconnect unless stopped.`,
+              `Riwayat ${target.id} dihapus. Agen masih aktif dan akan muncul lagi jika belum dihentikan.`
+            ),
+            'warning',
+            6000
+          )
+        } else {
+          onNotify?.(
+            res.message ||
+              L(
+                `Server ${target.id} and its history permanently removed.`,
+                `Server ${target.id} beserta riwayatnya berhasil dihapus permanen.`
+              ),
+            'success'
+          )
+        }
         onUpdated?.()
       } catch (err) {
-        onNotify?.(err instanceof Error ? err.message : L('Failed to remove server', 'Gagal menghapus server'))
+        onNotify?.(err instanceof Error ? err.message : L('Failed to remove server', 'Gagal menghapus server'), 'error')
       } finally {
         setDeleting(false)
       }
@@ -544,7 +578,7 @@ export const PulseView: React.FC<PulseViewProps> = memo(
             onClick={() => !deleting && setDeleteTarget(null)}
           >
             <div
-              className="aurora-overlay rounded-2xl w-full max-w-sm p-5 space-y-4"
+              className="aurora-overlay rounded-2xl w-full max-w-sm max-h-[90vh] overflow-y-auto p-5 space-y-4"
               onClick={(e) => e.stopPropagation()}
             >
               <div>

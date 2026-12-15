@@ -1,8 +1,11 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
+  AlertTriangle,
   BellRing,
   CalendarCheck,
+  Check,
   CheckCircle2,
+  Copy,
   Globe,
   Play,
   RefreshCw,
@@ -11,6 +14,7 @@ import {
   Terminal,
   Trash2,
   Wrench,
+  X,
   XCircle,
 } from 'lucide-react'
 import type { OverviewNode } from '../types'
@@ -25,7 +29,10 @@ interface RunbooksViewProps {
   telegramConfigured: boolean
   telegramEnabled: boolean
   onUpdated: () => void
-  onNotify: (msg: string) => void
+  onNotify: (msg: string, tone?: 'success' | 'error' | 'warning' | 'info', durationMs?: number) => void
+  onServerDeleted?: (nodeId: string, wasOnline: boolean) => void
+  reconnectedNotice?: { id: number; nodeId: string; ts: number } | null
+  onDismissReconnected?: () => void
   onOpenUnitLogs: (nodeId: string, unit: string) => void
 }
 
@@ -35,7 +42,79 @@ interface ExecEntry {
   action: string
   target: string
   ok: boolean
+  level?: 'ok' | 'warn' | 'err'
   output: string
+}
+
+const AGENT_STOP_COMMANDS: Record<'stop' | 'uninstall' | 'docker', string> = {
+  stop: 'sudo systemctl disable --now oci-monitor-anything-agent',
+  uninstall:
+    'curl -fsSL https://raw.githubusercontent.com/whxxyu/OCI-MonitorAnything/main/scripts/install.sh | sudo bash -s -- --uninstall',
+  docker: 'docker rm -f oci-monitor-anything-agent',
+}
+
+const AgentStopHelper: React.FC<{ onCopied?: () => void }> = ({ onCopied }) => {
+  const { L } = useI18n()
+  const [mode, setMode] = useState<'stop' | 'uninstall' | 'docker'>('stop')
+  const [copied, setCopied] = useState(false)
+  const cmd = AGENT_STOP_COMMANDS[mode]
+
+  const copyCommand = async () => {
+    try {
+      await navigator.clipboard.writeText(cmd)
+    } catch {
+      const ta = document.createElement('textarea')
+      ta.value = cmd
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      document.body.removeChild(ta)
+    }
+    setCopied(true)
+    onCopied?.()
+    window.setTimeout(() => setCopied(false), 1800)
+  }
+
+  return (
+    <div className="aurora-elevated rounded-xl p-2.5 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div className="inline-flex items-center gap-1">
+          {([
+            ['stop', L('Stop Agent', 'Hentikan')],
+            ['uninstall', 'Uninstall'],
+            ['docker', 'Docker'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => {
+                setMode(key)
+                setCopied(false)
+              }}
+              className={`px-2 py-0.5 rounded-md text-[10.5px] font-mono cursor-pointer transition-colors ${
+                mode === key ? 'seg-active' : 'border border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={copyCommand}
+          className="px-2 py-0.5 rounded-md text-[10.5px] font-mono text-sky-400 hover:text-sky-300 inline-flex items-center gap-1 cursor-pointer shrink-0"
+        >
+          {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+          {copied ? L('Copied', 'Tersalin') : L('Copy', 'Salin')}
+        </button>
+      </div>
+      <pre className="text-[11px] font-mono text-slate-200 bg-[#050710] rounded-lg px-2.5 py-2 overflow-x-auto whitespace-pre">
+        {cmd}
+      </pre>
+    </div>
+  )
 }
 
 const CORE_DAEMONS = [
@@ -85,6 +164,9 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
   telegramEnabled,
   onUpdated,
   onNotify,
+  onServerDeleted,
+  reconnectedNotice,
+  onDismissReconnected,
   onOpenUnitLogs,
 }) => {
   const { lang, L } = useI18n()
@@ -93,26 +175,87 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
   const [consoleLog, setConsoleLog] = useState<ExecEntry[]>([])
   const [deleteTarget, setDeleteTarget] = useState<OverviewNode | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const lastLoggedReconnectRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (!reconnectedNotice || lastLoggedReconnectRef.current === reconnectedNotice.id) return
+    lastLoggedReconnectRef.current = reconnectedNotice.id
+    const ts = new Date(reconnectedNotice.ts).toLocaleTimeString(lang === 'id' ? 'id-ID' : 'en-US', { hour12: false })
+    setConsoleLog((prev) => [
+      {
+        id: reconnectedNotice.id,
+        ts,
+        action: 'agent.reconnect',
+        target: reconnectedNotice.nodeId,
+        ok: true,
+        level: 'warn',
+        output: L(
+          `Server ${reconnectedNotice.nodeId} reconnected automatically because its agent is still running. Stop or uninstall the agent on that host first to remove it permanently.`,
+          `Server ${reconnectedNotice.nodeId} muncul kembali otomatis karena agen di server tersebut masih aktif. Hentikan/uninstall agen di server tersebut dulu agar terhapus permanen.`
+        ),
+      },
+      ...prev.slice(0, 14),
+    ])
+  }, [reconnectedNotice, lang])
 
   const handleDeleteNode = async () => {
     if (!deleteTarget) return
     const target = deleteTarget
+    const wasOnline = target.status === 'online'
     setDeleting(true)
     try {
       const res = await api.deleteNode(target.id)
       setDeleteTarget(null)
+      const now = new Date().toLocaleTimeString(lang === 'id' ? 'id-ID' : 'en-US', { hour12: false })
+
+      if (res.simulated) {
+        const msg =
+          res.message ||
+          L(
+            'Demo mode: server removal simulated (demo servers stay intact).',
+            'Mode demo: penghapusan server disimulasikan (server demo tetap utuh).'
+          )
+        setConsoleLog((prev) => [
+          { id: Date.now(), ts: now, action: 'node.delete', target: target.id, ok: true, level: 'warn', output: msg },
+          ...prev.slice(0, 14),
+        ])
+        onNotify(msg, 'warning')
+        return
+      }
+
+      if (wasOnline) {
+        const msg = L(
+          `Cleared ${target.id} history. Its agent is still running and will reconnect unless stopped.`,
+          `Riwayat ${target.id} dihapus. Agen masih aktif dan akan muncul lagi jika belum dihentikan.`
+        )
+        setConsoleLog((prev) => [
+          { id: Date.now(), ts: now, action: 'node.delete', target: target.id, ok: true, level: 'warn', output: msg },
+          ...prev.slice(0, 14),
+        ])
+        onServerDeleted?.(target.id, true)
+        onNotify(msg, 'warning', 6000)
+        onUpdated()
+        return
+      }
+
       const msg =
         res.message ||
-        L(`Removed server ${target.id} and its history.`, `Server ${target.id} beserta riwayatnya berhasil dihapus.`)
-      const now = new Date().toLocaleTimeString(lang === 'id' ? 'id-ID' : 'en-US', { hour12: false })
+        L(
+          `Server ${target.id} and its history permanently removed.`,
+          `Server ${target.id} beserta riwayatnya berhasil dihapus permanen.`
+        )
       setConsoleLog((prev) => [
-        { id: Date.now(), ts: now, action: 'node.delete', target: target.id, ok: true, output: msg },
+        { id: Date.now(), ts: now, action: 'node.delete', target: target.id, ok: true, level: 'ok', output: msg },
         ...prev.slice(0, 14),
       ])
-      onNotify(msg)
+      onServerDeleted?.(target.id, false)
+      onNotify(msg, 'success')
       onUpdated()
     } catch (err) {
-      onNotify(`Error: ${err instanceof Error ? err.message : L('Failed to remove server', 'Gagal menghapus server')}`)
+      onNotify(
+        `Error: ${err instanceof Error ? err.message : L('Failed to remove server', 'Gagal menghapus server')}`,
+        'error'
+      )
     } finally {
       setDeleting(false)
     }
@@ -390,6 +533,41 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
           </span>
         </div>
 
+        {reconnectedNotice && (
+          <div className="rounded-xl p-3.5 bg-amber-500/10 border border-amber-500/35 space-y-2.5">
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs font-semibold text-amber-300">
+                    {L(
+                      `"${reconnectedNotice.nodeId}" reconnected automatically`,
+                      `"${reconnectedNotice.nodeId}" muncul kembali secara otomatis`
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                    {L(
+                      `Its agent is still running on ${reconnectedNotice.nodeId}. Run one of these commands on that server first, then remove it here to delete it permanently:`,
+                      `Agen di server ${reconnectedNotice.nodeId} masih berjalan. Jalankan salah satu perintah berikut di server tersebut dulu, lalu hapus ulang dari sini agar terhapus permanen:`
+                    )}
+                  </p>
+                </div>
+              </div>
+              {onDismissReconnected && (
+                <button
+                  type="button"
+                  onClick={onDismissReconnected}
+                  aria-label={L('Dismiss', 'Tutup')}
+                  className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <AgentStopHelper />
+          </div>
+        )}
+
         <div className={`divide-y divide-[var(--border-subtle)] ${nodes.length > 5 ? 'max-h-72 overflow-y-auto pr-1' : ''}`}>
           {nodes.map((n) => {
             const online = n.status === 'online'
@@ -457,25 +635,36 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
               )}
             </div>
           ) : (
-            consoleLog.map((e) => (
-              <div key={e.id} className="space-y-0.5 border-b border-slate-800/70 pb-2 last:border-b-0">
-                <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                  <span className="text-slate-500">[{e.ts}]</span>
-                  <span
-                    className={`px-1.5 rounded font-bold ${
-                      e.ok ? 'bg-sky-400/15 text-sky-300' : 'bg-rose-500/15 text-rose-400'
+            consoleLog.map((e) => {
+              const lvl = e.level ?? (e.ok ? 'ok' : 'err')
+              return (
+                <div key={e.id} className="space-y-0.5 border-b border-slate-800/70 pb-2 last:border-b-0">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="text-slate-500">[{e.ts}]</span>
+                    <span
+                      className={`px-1.5 rounded font-bold ${
+                        lvl === 'warn'
+                          ? 'bg-amber-500/20 text-amber-200'
+                          : lvl === 'ok'
+                          ? 'bg-sky-400/15 text-sky-300'
+                          : 'bg-rose-500/15 text-rose-400'
+                      }`}
+                    >
+                      {lvl === 'warn' ? 'WARN' : lvl === 'ok' ? 'OK' : 'ERR'}
+                    </span>
+                    <span className="text-cyan-400">{e.action}</span>
+                    <span className="text-slate-500">→ {e.target}</span>
+                  </div>
+                  <div
+                    className={`whitespace-pre-wrap pl-1 ${
+                      lvl === 'warn' ? 'text-amber-200' : lvl === 'ok' ? 'text-slate-300' : 'text-rose-300'
                     }`}
                   >
-                    {e.ok ? 'OK' : 'ERR'}
-                  </span>
-                  <span className="text-cyan-400">{e.action}</span>
-                  <span className="text-slate-500">→ {e.target}</span>
+                    {e.output}
+                  </div>
                 </div>
-                <div className={`whitespace-pre-wrap pl-1 ${e.ok ? 'text-slate-300' : 'text-rose-300'}`}>
-                  {e.output}
-                </div>
-              </div>
-            ))
+              )
+            })
           )}
         </div>
       </section>
@@ -549,22 +738,36 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
           onClick={() => !deleting && setDeleteTarget(null)}
         >
           <div
-            className="aurora-overlay rounded-2xl w-full max-w-sm p-5 space-y-4"
+            className="aurora-overlay rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <div>
+            <div className="space-y-3">
               <h4 className="text-sm font-bold text-[var(--text-primary)]">
                 {L(`Remove server "${deleteTarget.id}"?`, `Hapus server "${deleteTarget.id}"?`)}
               </h4>
               {deleteTarget.status === 'online' ? (
-                <div className="mt-2 rounded-xl px-3 py-2.5 text-xs bg-amber-500/10 border border-amber-500/30 text-amber-200 leading-relaxed">
-                  {L(
-                    'This server is currently online. Its stored metrics and FinOps history will be removed — stop or uninstall the agent on that host first if you do not want it to reconnect automatically.',
-                    'Server ini sedang aktif. Riwayat metrik dan FinOps akan dihapus — hentikan atau uninstall agen di server tersebut terlebih dahulu jika tidak ingin otomatis terhubung kembali.'
-                  )}
-                </div>
+                <>
+                  <div className="rounded-xl px-3 py-2.5 text-xs bg-amber-500/10 border border-amber-500/35 flex items-start gap-2.5 leading-relaxed">
+                    <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                    <div className="text-[var(--text-secondary)]">
+                      <span className="font-semibold text-amber-300">
+                        {L('Agent is still active.', 'Agen server ini masih aktif.')}
+                      </span>{' '}
+                      {L(
+                        'Removing it here only clears stored history — it will automatically reappear in seconds unless you stop or uninstall the agent on that host first.',
+                        'Menghapus dari sini hanya membersihkan riwayat — server akan otomatis muncul kembali dalam beberapa detik selama agennya belum dihentikan di server tersebut.'
+                      )}
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-mono text-[var(--text-muted)]">
+                      {L(`Run on ${deleteTarget.id} to remove permanently:`, `Jalankan di ${deleteTarget.id} agar terhapus permanen:`)}
+                    </div>
+                    <AgentStopHelper />
+                  </div>
+                </>
               ) : (
-                <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                   {L(
                     'This permanently removes the offline server and its stored metrics, FinOps snapshots, and alerts from the Hub.',
                     'Tindakan ini akan menghapus permanen server offline beserta riwayat metrik, FinOps, dan peringatannya dari Hub.'
@@ -583,9 +786,17 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
               <button
                 onClick={handleDeleteNode}
                 disabled={deleting}
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-500 hover:bg-rose-400 text-white cursor-pointer disabled:opacity-50"
+                className={`px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-50 ${
+                  deleteTarget.status === 'online'
+                    ? 'bg-amber-600 hover:bg-amber-500'
+                    : 'bg-rose-500 hover:bg-rose-400'
+                }`}
               >
-                {deleting ? L('Removing...', 'Menghapus...') : L('Remove Server', 'Hapus Server')}
+                {deleting
+                  ? L('Removing...', 'Menghapus...')
+                  : deleteTarget.status === 'online'
+                  ? L('Clear History Only', 'Hapus Riwayat Saja')
+                  : L('Remove Permanently', 'Hapus Permanen')}
               </button>
             </div>
           </div>

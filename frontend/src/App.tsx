@@ -111,6 +111,7 @@ interface ToastState {
   id: number
   msg: string
   tone: ToastTone
+  durationMs: number
 }
 
 function inferToastTone(msg: string): ToastTone {
@@ -118,7 +119,7 @@ function inferToastTone(msg: string): ToastTone {
   if (/(gagal|failed|error|invalid|tidak valid|ditolak|unauthorized|expired|not found|tidak ditemukan|denied)/.test(m)) {
     return 'error'
   }
-  if (/(simulat|disimulasikan|peringatan|warning|senyap|silenced|demo mode|mode demo)/.test(m)) {
+  if (/(simulat|disimulasikan|peringatan|warning|senyap|silenced|demo mode|mode demo|muncul lagi|reconnected|masih aktif|still running)/.test(m)) {
     return 'warning'
   }
   if (/(berhasil|success|saved|disimpan|tersalin|copied|connected|terhubung|cleared|dibersihkan|terkirim|sent|diaktifkan|enabled|dihapus|deleted|ditandai|acknowledged|diperbarui|updated|synced|selesai|marked|sudah rapi|already under|freed|bebas|reloaded|dimuat ulang)/.test(m)) {
@@ -212,6 +213,8 @@ const AppShell: React.FC<{
   const [cmdOpen, setCmdOpen] = useState(false)
   const [globalToast, setGlobalToast] = useState<ToastState | null>(null)
   const toastTimerRef = useRef<number | null>(null)
+  const recentlyDeletedRef = useRef<Map<string, { deletedAt: number; wasOnline: boolean; sawAbsent: boolean }>>(new Map())
+  const [reconnectedNotice, setReconnectedNotice] = useState<{ id: number; nodeId: string; ts: number } | null>(null)
   const [digestBusy, setDigestBusy] = useState(false)
 
   const [theme, setTheme] = useState<'dark' | 'light'>(() =>
@@ -279,18 +282,70 @@ const AppShell: React.FC<{
     }
   }, [activeAlertsCount, criticalAlertsCount, resolvedAppName])
 
-  const notify = (msg: string, tone?: ToastTone) => {
+  const notify = (msg: string, tone?: ToastTone, durationMs?: number) => {
     if (!msg) return
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current)
     }
+    const resolvedTone = tone || inferToastTone(msg)
+    const resolvedDuration = durationMs ?? (resolvedTone === 'warning' || resolvedTone === 'error' ? 6000 : 4200)
     const id = Date.now() + Math.random()
-    setGlobalToast({ id, msg, tone: tone || inferToastTone(msg) })
+    setGlobalToast({ id, msg, tone: resolvedTone, durationMs: resolvedDuration })
     toastTimerRef.current = window.setTimeout(() => {
       setGlobalToast((cur) => (cur?.id === id ? null : cur))
       toastTimerRef.current = null
-    }, 4200)
+    }, resolvedDuration)
   }
+
+  const handleServerDeleted = (nodeId: string, wasOnline: boolean) => {
+    recentlyDeletedRef.current.set(nodeId, {
+      deletedAt: Date.now(),
+      wasOnline,
+      sawAbsent: false,
+    })
+    setReconnectedNotice((cur) => (cur?.nodeId === nodeId ? null : cur))
+  }
+
+  useEffect(() => {
+    if (!overview) return
+    const now = Date.now()
+    const nodeMap = new Map(overview.nodes.map((n) => [n.id, n]))
+
+    // Auto-clear reconnect guidance banner once the user actually stops/removes that agent
+    setReconnectedNotice((cur) => {
+      if (!cur) return null
+      const current = nodeMap.get(cur.nodeId)
+      if (!current || current.status !== 'online') return null
+      return cur
+    })
+
+    if (recentlyDeletedRef.current.size === 0) return
+
+    for (const [nodeId, watch] of Array.from(recentlyDeletedRef.current.entries())) {
+      const elapsed = now - watch.deletedAt
+      if (elapsed > 60_000) {
+        recentlyDeletedRef.current.delete(nodeId)
+        continue
+      }
+      const existing = nodeMap.get(nodeId)
+      if (!existing) {
+        watch.sawAbsent = true
+        continue
+      }
+      if (existing.status === 'online' && (watch.sawAbsent || (watch.wasOnline && elapsed >= 1800))) {
+        recentlyDeletedRef.current.delete(nodeId)
+        setReconnectedNotice({ id: now + Math.random(), nodeId, ts: now })
+        notify(
+          L(
+            `${nodeId} reconnected — its agent is still running. Stop or uninstall it on that host first.`,
+            `${nodeId} muncul lagi karena agen masih aktif. Hentikan/uninstall agen di server dulu.`
+          ),
+          'warning',
+          7500
+        )
+      }
+    }
+  }, [overview])
 
   useEffect(() => {
     return () => {
@@ -994,6 +1049,7 @@ const AppShell: React.FC<{
               onAddNode={() => setAddNodeOpen(true)}
               onUpdated={fetchOverview}
               onNotify={notify}
+              onServerDeleted={handleServerDeleted}
               digestBusy={digestBusy}
             />
           ) : (
@@ -1063,6 +1119,9 @@ const AppShell: React.FC<{
                   telegramEnabled={tgEnabled}
                   onUpdated={fetchOverview}
                   onNotify={notify}
+                  onServerDeleted={handleServerDeleted}
+                  reconnectedNotice={reconnectedNotice}
+                  onDismissReconnected={() => setReconnectedNotice(null)}
                   onOpenUnitLogs={(nodeId, unit) => openNodeModule('services', nodeId, unit)}
                 />
               ) : tab === 'settings' ? (
@@ -1249,7 +1308,10 @@ const AppShell: React.FC<{
                 </button>
               </div>
               <div className="h-[2px] w-full bg-slate-500/10">
-                <div className={`h-full w-full toast-progress ${toneStyles.bar}`} />
+                <div
+                  className={`h-full w-full toast-progress ${toneStyles.bar}`}
+                  style={{ animationDuration: `${globalToast.durationMs}ms` }}
+                />
               </div>
             </div>
           </div>
@@ -1276,14 +1338,16 @@ const AppShell: React.FC<{
             open={addNodeOpen}
             nodes={overview?.nodes ?? []}
             onClose={() => setAddNodeOpen(false)}
-            onServerConnected={(n) =>
+            onServerConnected={(n) => {
+              recentlyDeletedRef.current.delete(n.id)
+              setReconnectedNotice((cur) => (cur?.nodeId === n.id ? null : cur))
               notify(
                 L(
                   `New server "${n.id}" connected (${n.region || 'OCI'}).`,
                   `Server baru "${n.id}" berhasil terhubung (${n.region || 'OCI'}).`
                 )
               )
-            }
+            }}
           />
         </Suspense>
       )}
