@@ -14,7 +14,7 @@ interface StorageViewProps {
 }
 
 const RANGES = ['15m', '1h', '6h', '24h', '7d', '30d'] as const
-const IO_COLORS = ['#38bdf8', '#cbd5e1', '#22d3ee', '#f59e0b']
+const IO_COLORS = ['#38bdf8', '#cbd5e1', '#22d3ee', '#f59e0b', '#34d399', '#a78bfa', '#fb7185', '#60a5fa', '#facc15', '#2dd4bf']
 
 function alignNearest(
   baseTs: number[],
@@ -56,7 +56,7 @@ export const StorageView: React.FC<StorageViewProps> = ({
 
   const loadMetrics = async () => {
     const targets = isCompare
-      ? nodes.slice(0, 4).map((n) => n.id)
+      ? nodes.slice(0, 12).map((n) => n.id)
       : activeNode
       ? [activeNode.id]
       : []
@@ -106,7 +106,7 @@ export const StorageView: React.FC<StorageViewProps> = ({
   }, [effectiveTab, range, nodeIdsKey])
 
   const compareChart = useMemo(() => {
-    const charted = nodes.slice(0, 4)
+    const charted = nodes.slice(0, 12)
     let base: MetricSample[] = []
     for (const n of charted) {
       const s = seriesMap[n.id] || []
@@ -122,10 +122,10 @@ export const StorageView: React.FC<StorageViewProps> = ({
     }))
     return {
       ts,
-      names: charted.map((n) => n.id).join(' vs '),
+      names: charted.length > 4 ? `${charted.length} ${L('servers', 'server')}` : charted.map((n) => n.id).join(' vs '),
       ioSeries,
     }
-  }, [nodes, seriesMap])
+  }, [nodes, seriesMap, L])
 
   const singleSeries = activeNode ? seriesMap[activeNode.id] || [] : []
   const singleChart = useMemo(

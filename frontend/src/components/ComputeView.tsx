@@ -31,8 +31,8 @@ interface ComputeViewProps {
 }
 
 const RANGES = ['15m', '1h', '6h', '24h', '7d', '30d'] as const
-const CPU_COLORS = ['#38bdf8', '#cbd5e1', '#22d3ee', '#f59e0b']
-const RAM_COLORS = ['#38bdf8', '#94a3b8', '#7dd3fc', '#f59e0b']
+const CPU_COLORS = ['#38bdf8', '#cbd5e1', '#22d3ee', '#f59e0b', '#34d399', '#a78bfa', '#fb7185', '#60a5fa', '#facc15', '#2dd4bf']
+const RAM_COLORS = ['#38bdf8', '#94a3b8', '#22d3ee', '#f59e0b', '#34d399', '#a78bfa', '#fb7185', '#60a5fa', '#facc15', '#2dd4bf']
 
 function alignNearest(
   baseTs: number[],
@@ -74,7 +74,7 @@ export const ComputeView: React.FC<ComputeViewProps> = ({
 
   const loadMetrics = async () => {
     const targets = isCompare
-      ? nodes.slice(0, 4).map((n) => n.id)
+      ? nodes.slice(0, 12).map((n) => n.id)
       : activeNode
       ? [activeNode.id]
       : []
@@ -113,9 +113,9 @@ export const ComputeView: React.FC<ComputeViewProps> = ({
     setTimeout(() => setCopiedIP((cur) => (cur === ip ? '' : cur)), 1400)
   }
 
-  // Compare mode multi-node aligned time-series (up to 4 nodes)
+  // Compare mode multi-node aligned time-series (up to 12 nodes)
   const compareChart = useMemo(() => {
-    const charted = nodes.slice(0, 4)
+    const charted = nodes.slice(0, 12)
     let base: MetricSample[] = []
     for (const n of charted) {
       const s = seriesMap[n.id] || []
@@ -136,13 +136,17 @@ export const ComputeView: React.FC<ComputeViewProps> = ({
       values: alignNearest(ts, seriesMap[n.id] || [], (s) => s.ram_pct),
       format: (v: number) => `${v.toFixed(1)}%`,
     }))
+    const subLabel =
+      charted.length > 4
+        ? `${charted.length} ${L('servers', 'server')} (${range})`
+        : `${charted.map((n) => n.id).join(' vs ')} (${range})`
     return {
       ts,
-      subtitle: `${charted.map((n) => n.id).join(' vs ')} (${range})`,
+      subtitle: subLabel,
       cpuSeries,
       ramSeries,
     }
-  }, [nodes, seriesMap, range])
+  }, [nodes, seriesMap, range, L])
 
   // Compare mode merged top fleet processes
   const fleetProcs = useMemo(() => {
