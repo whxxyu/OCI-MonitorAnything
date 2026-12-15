@@ -195,8 +195,8 @@ export const AppsEdgeView: React.FC<AppsEdgeViewProps> = ({
       </section>
 
       {/* Filter Pills + Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="overflow-x-auto no-scrollbar -mx-1 px-1">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
+        <div className="min-w-0 max-w-full overflow-x-auto no-scrollbar -mx-1 px-1">
           {nodes.length > 1 ? (
             <div className="inline-flex items-center gap-1 p-1 rounded-xl aurora-elevated w-max">
               {['ALL', ...nodes.map((n) => n.id)].map((id) => (
@@ -485,8 +485,14 @@ export const AppsEdgeView: React.FC<AppsEdgeViewProps> = ({
 
       {/* Restart Confirmation Modal */}
       {confirmRestart && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="aurora-overlay rounded-2xl w-full max-w-sm p-5 space-y-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => !restarting && setConfirmRestart(null)}
+        >
+          <div
+            className="aurora-overlay rounded-2xl w-full max-w-sm max-h-[90vh] overflow-y-auto p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div>
               <h4 className="text-sm font-bold text-[var(--text-primary)]">
                 {L(`Restart ${confirmRestart.name}?`, `Restart ${confirmRestart.name}?`)}
@@ -518,8 +524,14 @@ export const AppsEdgeView: React.FC<AppsEdgeViewProps> = ({
 
       {/* Delete Probe Confirmation Modal */}
       {confirmDelete && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="aurora-overlay rounded-2xl w-full max-w-sm p-5 space-y-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setConfirmDelete(null)}
+        >
+          <div
+            className="aurora-overlay rounded-2xl w-full max-w-sm max-h-[90vh] overflow-y-auto p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div>
               <h4 className="text-sm font-bold text-[var(--text-primary)]">
                 {L(`Delete Endpoint ${confirmDelete.name}?`, `Hapus Endpoint ${confirmDelete.name}?`)}
@@ -558,8 +570,15 @@ export const AppsEdgeView: React.FC<AppsEdgeViewProps> = ({
 
       {/* Add Endpoint Modal */}
       {showAdd && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <form onSubmit={createProbe} className="aurora-overlay rounded-2xl w-full max-w-md p-5 space-y-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setShowAdd(false)}
+        >
+          <form
+            onSubmit={createProbe}
+            className="aurora-overlay rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-[var(--text-primary)]">
                 {L('Add Monitored Endpoint', 'Tambah Endpoint Monitor')}

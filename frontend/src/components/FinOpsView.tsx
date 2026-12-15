@@ -336,8 +336,15 @@ export const FinOpsView: React.FC<FinOpsViewProps> = ({
 
       {/* Daily Telegram Schedule Modal */}
       {schedOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <form onSubmit={saveSchedule} className="aurora-overlay rounded-2xl w-full max-w-sm p-5 space-y-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => !schedSaving && setSchedOpen(false)}
+        >
+          <form
+            onSubmit={saveSchedule}
+            className="aurora-overlay rounded-2xl w-full max-w-sm max-h-[90vh] overflow-y-auto p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
                 <Bell className="h-4 w-4 text-cyan-400" />
@@ -403,8 +410,15 @@ export const FinOpsView: React.FC<FinOpsViewProps> = ({
 
       {/* Manual Edit / Setup OCI Budget Modal */}
       {budgetModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <form onSubmit={saveBudget} className="aurora-overlay rounded-2xl w-full max-w-md p-5 space-y-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => !budgetSaving && setBudgetModal(null)}
+        >
+          <form
+            onSubmit={saveBudget}
+            className="aurora-overlay rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">

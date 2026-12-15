@@ -678,8 +678,8 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
       </section>
 
       {/* 3. Per-Node Host Security Inspector */}
-      <section className="space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <section className="space-y-3.5 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 min-w-0 max-w-full">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-2">
             <Shield className="h-3.5 w-3.5 text-sky-400" />
             {L('Host Security Inspector', 'Detail Keamanan Server')}
@@ -895,7 +895,7 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
         >
           <form
             onSubmit={confirm2FAEnable}
-            className="aurora-overlay rounded-2xl w-full max-w-md p-5 sm:p-6 space-y-4"
+            className="aurora-overlay rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">

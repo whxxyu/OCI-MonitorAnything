@@ -101,11 +101,11 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75"
       onClick={onClose}
     >
       <div
-        className="aurora-overlay rounded-2xl w-full max-w-xl p-5 sm:p-6 space-y-4"
+        className="aurora-overlay rounded-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -159,7 +159,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
           </div>
         ) : (
           <div className="rounded-xl px-3.5 py-2 aurora-elevated flex items-center gap-2 text-[11px] font-mono text-[var(--text-muted)]">
-            <Radio className="h-3.5 w-3.5 text-cyan-400 animate-pulse shrink-0" />
+            <Radio className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
             <span>
               {L(
                 'Listening live — this dialog will notify you as soon as the new server connects.',

@@ -1565,7 +1565,20 @@ func (h *Hub) handleNodeSubroutes(w http.ResponseWriter, r *http.Request, user s
 			_ = ac.conn.Close()
 		}
 		delete(h.live, nodeID)
+		delete(h.peerHistory, nodeID)
+		if len(h.interconnect.Peers) > 0 {
+			keptPeers := make([]protocol.PeerLatency, 0, len(h.interconnect.Peers))
+			for _, p := range h.interconnect.Peers {
+				if p.NodeID != nodeID {
+					keptPeers = append(keptPeers, p)
+				}
+			}
+			h.interconnect.Peers = keptPeers
+		}
 		h.liveMu.Unlock()
+		if h.alerts != nil {
+			h.alerts.ForgetNode(nodeID)
+		}
 
 		deleted, err := h.store.DeleteNode(nodeID)
 		if err != nil {

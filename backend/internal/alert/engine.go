@@ -124,6 +124,41 @@ func (e *Engine) Thresholds() Thresholds {
 	return e.thresholds
 }
 
+// ForgetNode purges all in-memory alert tracking state for a deleted server
+// so re-adding a node with the same ID starts from a clean baseline.
+func (e *Engine) ForgetNode(nodeID string) {
+	if nodeID == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.sshInitialized, nodeID)
+	delete(e.sshActiveKeys, nodeID)
+	svcPrefix := "svc:" + nodeID + ":"
+	for k := range e.svcDownSince {
+		if strings.HasPrefix(k, svcPrefix) {
+			delete(e.svcDownSince, k)
+		}
+	}
+	dkPrefix := "docker:" + nodeID + ":"
+	for k := range e.dockerWasRunning {
+		if strings.HasPrefix(k, dkPrefix) {
+			delete(e.dockerWasRunning, k)
+		}
+	}
+	for k := range e.dockerDownSince {
+		if strings.HasPrefix(k, dkPrefix) {
+			delete(e.dockerDownSince, k)
+		}
+	}
+	sshPrefix := "ssh_login:" + nodeID + ":"
+	for k := range e.sshLastNotified {
+		if strings.HasPrefix(k, sshPrefix) {
+			delete(e.sshLastNotified, k)
+		}
+	}
+}
+
 func (e *Engine) SetThresholds(t Thresholds) Thresholds {
 	norm := NormalizeThresholds(t)
 	e.mu.Lock()
