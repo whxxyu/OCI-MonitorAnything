@@ -1073,11 +1073,10 @@ const AppShell: React.FC<{
                 <NetworkMeshView
                   nodes={overview.nodes}
                   interconnect={overview.interconnect}
-                  probes={overview.probes}
                   selectedNodeId={selectedNodeId}
                   onSelectNode={setSelectedNodeId}
                   onOpenCompute={(id) => openNodeModule('compute', id)}
-                  onNavigate={navigate}
+                  onAddNode={() => setAddNodeOpen(true)}
                 />
               ) : tab === 'compute' ? (
                 <ComputeView

@@ -213,20 +213,29 @@ html.light .aurora-overlay {
   box-shadow: 0 20px 44px -14px rgba(15, 23, 42, 0.18);
 }
 
-/* Translucent frosted glass topbar & mobile dock (light GPU blur on mobile for 60fps scroll) */
+/* Static GPU-cached topology stage (replaces heavy SVG <pattern> + <radialGradient> raster passes) */
+.topo-stage {
+  contain: layout paint style;
+  background-color: #050811;
+  background-image:
+    radial-gradient(240px 180px at 50% 42%, rgba(56, 189, 248, 0.14), transparent 72%),
+    radial-gradient(rgba(148, 163, 184, 0.14) 0.9px, transparent 0.9px);
+  background-size: 100% 100%, 24px 24px;
+  background-repeat: no-repeat, repeat;
+}
+
+/* Crisp obsidian topbar & mobile dock (zero framebuffer blur readback on mobile for locked 120fps scroll) */
 .glass-header {
-  background-color: rgba(7, 9, 15, 0.92);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background-color: rgba(7, 9, 15, 0.96);
 }
 html.light .glass-header {
-  background-color: rgba(251, 252, 253, 0.94);
+  background-color: rgba(251, 252, 253, 0.97);
 }
 @media (min-width: 1024px) {
   .glass-header {
     background-color: var(--bg-header);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
   }
 }
 

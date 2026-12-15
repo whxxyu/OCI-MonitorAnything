@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, Cloud, Globe, Network, Radio, Server, ShieldCheck } from 'lucide-react'
-import type { InterconnectSnapshot, NavTab, OverviewNode, ProbeView } from '../types'
+import { Cloud, Network, Radio, Server } from 'lucide-react'
+import type { InterconnectSnapshot, OverviewNode } from '../types'
 import { fmtBitrate } from '../lib/format'
 import { shortCity, useI18n } from '../lib/i18n'
 import { usePrivacy } from '../lib/privacy'
@@ -8,17 +8,15 @@ import { usePrivacy } from '../lib/privacy'
 interface NetworkTopologyMapProps {
   nodes: OverviewNode[]
   interconnect?: InterconnectSnapshot
-  probes: ProbeView[]
   onSelectNode: (nodeId: string) => void
   onSelectPeer: (peerId: string) => void
-  onNavigate?: (tab: NavTab) => void
+  onAddNode?: () => void
 }
 
 type SelectedItem =
   | { kind: 'hub' }
   | { kind: 'peer'; nodeId: string }
   | { kind: 'edge'; target: 'cf' | 'oci' }
-  | { kind: 'probes' }
 
 function isPublicBind(addr: string): boolean {
   const a = (addr || '').trim()
@@ -77,104 +75,45 @@ function useMediaQuery(query: string, fallback = false): boolean {
   return matches
 }
 
-function usePageVisible(): boolean {
-  const [vis, setVis] = useState<boolean>(() =>
-    typeof document !== 'undefined' ? !document.hidden : true
-  )
-  useEffect(() => {
-    if (typeof document === 'undefined') return
-    const onVis = () => setVis(!document.hidden)
-    document.addEventListener('visibilitychange', onVis)
-    return () => document.removeEventListener('visibilitychange', onVis)
-  }, [])
-  return vis
-}
-
 export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(({
   nodes,
   interconnect,
-  probes,
   onSelectNode,
   onSelectPeer,
-  onNavigate,
+  onAddNode,
 }) => {
   const { lang, L } = useI18n()
   const { maskIP } = usePrivacy()
   const isDesktop = useMediaQuery('(min-width: 640px)', true)
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)', false)
-  const pageVisible = usePageVisible()
-  const animateWires = pageVisible && !reducedMotion
 
   const hubNode = nodes.find((n) => n.id === interconnect?.hub_node_id) || nodes[0]
   const peers = interconnect?.peers ?? []
   const [selected, setSelected] = useState<SelectedItem>({ kind: 'hub' })
 
-  const probesHealthy = probes.filter((p) => p.latest?.ok).length
-  const avgTTFB = useMemo(() => {
-    const ok = probes.filter((p) => p.latest?.ok && p.latest.ttfb_ms > 0)
-    if (!ok.length) return 0
-    return Math.round(ok.reduce((a, p) => a + (p.latest?.ttfb_ms ?? 0), 0) / ok.length)
-  }, [probes])
-
-  // Render ALL peers dynamically (no artificial 8-node cap) + optional HTTPS Endpoints cluster
-  const targets = useMemo(() => {
-    const list: Array<
-      | {
-          kind: 'peer'
-          id: string
-          label: string
-          sub: string
-          shortSub: string
-          rttText: string
-          mode: string
-          online: boolean
-          node?: OverviewNode
+  // Pure instance-focused peer list (no synthetic HTTPS endpoints clutter)
+  const targets = useMemo(
+    () =>
+      peers.map((p) => {
+        const pn = nodes.find((n) => n.id === p.node_id)
+        const wsUp = Boolean(pn?.live?.connected)
+        const ok = p.reachable || wsUp
+        const city = shortCity(p.region || pn?.region, lang) || p.region || 'OCI'
+        const bitrate = pn?.live?.metric
+          ? fmtBitrate(pn.live.metric.net_rx_bps + pn.live.metric.net_tx_bps)
+          : '—'
+        return {
+          id: p.node_id,
+          label: p.node_id,
+          sub: `${city} · ${bitrate}`,
+          shortSub: `${city} · ${bitrate}`,
+          rttText: p.reachable ? `${p.rtt_ms.toFixed(1)} ms` : wsUp ? 'WSS' : 'Offline',
+          mode: p.probe_mode === 'wss' ? 'WSS' : p.reachable ? 'TCP' : 'OFF',
+          online: ok,
+          node: pn,
         }
-      | {
-          kind: 'probes'
-          id: string
-          label: string
-          sub: string
-          shortSub: string
-          rttText: string
-          mode: string
-          online: boolean
-        }
-    > = peers.map((p) => {
-      const pn = nodes.find((n) => n.id === p.node_id)
-      const wsUp = Boolean(pn?.live?.connected)
-      const ok = p.reachable || wsUp
-      const city = shortCity(p.region || pn?.region, lang) || p.region || 'OCI'
-      const bitrate = pn?.live?.metric
-        ? fmtBitrate(pn.live.metric.net_rx_bps + pn.live.metric.net_tx_bps)
-        : '—'
-      return {
-        kind: 'peer' as const,
-        id: p.node_id,
-        label: p.node_id,
-        sub: `${city} · ${bitrate}`,
-        shortSub: `${city} · ${bitrate}`,
-        rttText: p.reachable ? `${p.rtt_ms.toFixed(1)} ms` : wsUp ? 'WSS' : 'Offline',
-        mode: p.probe_mode === 'wss' ? 'WSS' : p.reachable ? 'TCP' : 'OFF',
-        online: ok,
-        node: pn,
-      }
-    })
-
-    if (probes.length > 0) {
-      list.push({
-        kind: 'probes',
-        id: 'https-probes',
-        label: L('HTTPS Endpoints', 'Endpoint HTTPS'),
-        sub: `${probesHealthy}/${probes.length} ${L('Healthy', 'Normal')}${avgTTFB ? ` · TTFB ${avgTTFB}ms` : ''}`,
-        shortSub: `${probesHealthy}/${probes.length} ${L('Healthy', 'Normal')}`,
-        rttText: avgTTFB ? `${avgTTFB} ms` : `${probesHealthy}/${probes.length}`,
-        mode: 'TLS',
-        online: probesHealthy === probes.length,
-      })
-    }
-    return list
-  }, [peers, nodes, probes, probesHealthy, avgTTFB, lang, L])
+      }),
+    [peers, nodes, lang]
+  )
 
   const upstream = [
     {
@@ -213,14 +152,10 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
     if (hubNode) onSelectNode(hubNode.id)
   }
 
-  const handleSelectTarget = (rt: (typeof targets)[number]) => {
-    if (rt.kind === 'peer') {
-      setSelected({ kind: 'peer', nodeId: rt.id })
-      onSelectPeer(rt.id)
-      onSelectNode(rt.id)
-    } else {
-      setSelected({ kind: 'probes' })
-    }
+  const handleSelectPeer = (peerId: string) => {
+    setSelected({ kind: 'peer', nodeId: peerId })
+    onSelectPeer(peerId)
+    onSelectNode(peerId)
   }
 
   // Desktop SVG geometry (horizontal 3-column graph; scales cleanly from 1 to 20+ instances)
@@ -242,32 +177,32 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
   })
 
   // Mobile SVG geometry:
-  // - 0..2 targets: symmetric Y-branching vertical graph (ideal for 1-2 server fleets)
-  // - 3+ targets (5-10+ servers): clean Left-Trunk Tree Bus (zero crossing wires, every node shows RTT)
+  // - 0..2 peer instances: centered / symmetric Y-branching vertical graph
+  // - 3+ peer instances (4-10+ server fleet): clean Left-Trunk Tree Bus (zero crossing wires)
   const MW = 360
   const mTopY = 44
   const mHubY = 194
   const mUseTreeBus = targets.length >= 3
   const mBotY = 358
-  const mTreeStartY = 280
-  const mTreeStep = 68
+  const mTreeStartY = 278
+  const mTreeStep = 66
   const MH = mUseTreeBus
-    ? mTreeStartY + targets.length * mTreeStep + 18
-    : mBotY + 52
+    ? mTreeStartY + targets.length * mTreeStep + 14
+    : mBotY + 50
   const mLeftUpX = 92
   const mRightUpX = 268
   const mTrunkX = 28
 
   return (
     <div className="space-y-3">
-      {/* Dark Radar Topology Canvas */}
-      <div className="rounded-xl bg-[#050811] border border-white/10 overflow-hidden relative">
+      {/* Static GPU-cached radar backdrop — ZERO SVG SMIL animations / patterns / blur filters */}
+      <div className="rounded-xl topo-stage border border-white/10 overflow-hidden relative">
         <div className="px-3.5 py-2 border-b border-white/10 flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono text-[#94a3b8]">
           <span className="inline-flex items-center gap-1.5 text-[#7dd3fc]">
-            <Radio className="h-3 w-3 animate-pulse shrink-0" />
+            <Radio className="h-3 w-3 shrink-0" />
             <span>
               {L('LIVE NETWORK TOPOLOGY', 'TOPOLOGI JARINGAN LANGSUNG')}
-              {nodes.length > 2 ? ` · ${nodes.length} ${L('NODES', 'SERVER')}` : ''}
+              {nodes.length > 2 ? ` · ${nodes.length} ${L('INSTANCES', 'SERVER')}` : ''}
             </span>
           </span>
           <div className="flex items-center gap-3">
@@ -283,105 +218,397 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
           </div>
         </div>
 
-        {/* Mount ONLY the active viewport SVG (cuts DOM nodes & animations by 50%) */}
+        {/* Mount ONLY the active viewport SVG (zero off-screen DOM & zero continuous main-thread repaints) */}
         {!isDesktop ? (
-        <svg
-          viewBox={`0 0 ${MW} ${MH}`}
-          className="w-full h-auto block select-none"
-          role="img"
-          aria-label={L('Live OCI Network Topology Map', 'Peta Topologi Jaringan OCI Langsung')}
-        >
-          <defs>
-            <pattern id="m-topo-grid" width="22" height="22" patternUnits="userSpaceOnUse">
-              <circle cx="2" cy="2" r="0.9" fill="rgba(148,163,184,0.12)" />
-            </pattern>
-            <radialGradient id="m-hub-glow" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="rgba(56,189,248,0.22)" />
-              <stop offset="100%" stopColor="rgba(56,189,248,0)" />
-            </radialGradient>
-            <linearGradient id="m-wire-ok" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={MH}>
-              <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.55" />
-              <stop offset="50%" stopColor="#38bdf8" stopOpacity="0.95" />
-              <stop offset="100%" stopColor="#22d3ee" stopOpacity="0.8" />
-            </linearGradient>
-          </defs>
+          <svg
+            viewBox={`0 0 ${MW} ${MH}`}
+            className="w-full h-auto block select-none"
+            role="img"
+            aria-label={L('Live OCI Network Topology Map', 'Peta Topologi Jaringan OCI Langsung')}
+          >
+            <defs>
+              <linearGradient id="m-wire-ok" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={MH}>
+                <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.58" />
+                <stop offset="50%" stopColor="#38bdf8" stopOpacity="0.95" />
+                <stop offset="100%" stopColor="#22d3ee" stopOpacity="0.82" />
+              </linearGradient>
+            </defs>
 
-          <rect width={MW} height={MH} fill="url(#m-topo-grid)" />
-          <circle cx="180" cy={mHubY} r="108" fill="url(#m-hub-glow)" />
+            {/* Wires: Upstream (Cloudflare + OCI API) -> Hub top ports */}
+            {upstream.map((up, idx) => {
+              const ux = idx === 0 ? mLeftUpX : mRightUpX
+              const hx = idx === 0 ? 142 : 218
+              const d = vCurve(ux, mTopY + 26, hx, mHubY - 46)
+              const active = selected.kind === 'edge' && selected.target === up.id
+              const pillX = (ux + hx) / 2
+              const pillY = (mTopY + 26 + mHubY - 46) / 2
+              return (
+                <g key={`m-edge-u-${up.id}`}>
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={active ? '#38bdf8' : 'url(#m-wire-ok)'}
+                    strokeWidth={active ? 2.4 : 1.7}
+                    strokeDasharray={up.ok ? undefined : '4 4'}
+                    opacity={active ? 1 : 0.85}
+                  />
+                  <circle cx={ux} cy={mTopY + 26} r="2.4" fill={up.ok ? '#38bdf8' : '#f59e0b'} />
+                  <circle cx={hx} cy={mHubY - 46} r="2.4" fill="#38bdf8" />
+                  <g transform={`translate(${pillX}, ${pillY})`}>
+                    <rect x="-28" y="-10" width="56" height="20" rx="10" fill="#09101d" stroke="rgba(56,189,248,0.42)" strokeWidth="1" />
+                    <text x="0" y="3.5" textAnchor="middle" fill="#7dd3fc" fontSize="9.5" fontFamily="JetBrains Mono, monospace" fontWeight="600">
+                      {up.rtt}
+                    </text>
+                  </g>
+                </g>
+              )
+            })}
 
-          {/* Wires: Upstream (Cloudflare + OCI API) -> Hub top ports */}
-          {upstream.map((up, idx) => {
-            const ux = idx === 0 ? mLeftUpX : mRightUpX
-            const hx = idx === 0 ? 142 : 218
-            const d = vCurve(ux, mTopY + 26, hx, mHubY - 46)
-            const active = selected.kind === 'edge' && selected.target === up.id
-            const pillX = (ux + hx) / 2
-            const pillY = (mTopY + 26 + mHubY - 46) / 2
-            return (
-              <g key={`m-edge-u-${up.id}`}>
+            {/* Mobile Mode A (1..2 peer instances): Centered / Symmetric Y-Branching Graph */}
+            {!mUseTreeBus &&
+              targets.map((rt, idx) => {
+                const x = targets.length === 1 ? 180 : idx === 0 ? 92 : 268
+                const hx = targets.length === 1 ? 180 : idx === 0 ? 142 : 218
+                const d = vCurve(hx, mHubY + 46, x, mBotY - 31)
+                const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
+                const stroke = !rt.online ? '#f43f5e' : isSel ? '#38bdf8' : 'url(#m-wire-ok)'
+                const pillX = (hx + x) / 2
+                const pillY = (mHubY + 46 + mBotY - 31) / 2
+                return (
+                  <g key={`m-edge-y-${rt.id}`}>
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke={stroke}
+                      strokeWidth={isSel ? 2.5 : 1.8}
+                      strokeDasharray={rt.online ? undefined : '5 4'}
+                      opacity={isSel ? 1 : 0.88}
+                    />
+                    <circle cx={hx} cy={mHubY + 46} r="2.5" fill={rt.online ? '#38bdf8' : '#f43f5e'} />
+                    <circle cx={x} cy={mBotY - 31} r="2.5" fill={rt.online ? '#22d3ee' : '#f43f5e'} />
+                    <g transform={`translate(${pillX}, ${pillY})`}>
+                      <rect
+                        x="-31"
+                        y="-10"
+                        width="62"
+                        height="20"
+                        rx="10"
+                        fill="#09101d"
+                        stroke={rt.online ? 'rgba(34,211,238,0.45)' : 'rgba(244,63,94,0.5)'}
+                        strokeWidth="1"
+                      />
+                      <text
+                        x="0"
+                        y="3.5"
+                        textAnchor="middle"
+                        fill={rt.online ? '#67e8f9' : '#fda4af'}
+                        fontSize="9.5"
+                        fontFamily="JetBrains Mono, monospace"
+                        fontWeight="600"
+                      >
+                        {rt.rttText}
+                      </text>
+                    </g>
+                  </g>
+                )
+              })}
+
+            {/* Mobile Mode B (3+ peer instances): Clean Left-Trunk Tree Bus */}
+            {mUseTreeBus && (
+              <g>
                 <path
-                  d={d}
+                  d={`M 92 ${mHubY + 46} C 92 ${mHubY + 62}, ${mTrunkX} ${mHubY + 52}, ${mTrunkX} ${mTreeStartY + 12}`}
                   fill="none"
-                  stroke={active ? '#38bdf8' : 'url(#m-wire-ok)'}
-                  strokeWidth={active ? 2.4 : 1.7}
-                  strokeDasharray={up.ok ? undefined : '4 4'}
-                  opacity={active ? 1 : 0.82}
+                  stroke="#38bdf8"
+                  strokeWidth="2"
+                  opacity="0.88"
                 />
-                {animateWires && up.ok && (
-                  <circle r="2.8" fill="#38bdf8">
-                    <animateMotion dur={`${2.4 + idx * 0.6}s`} repeatCount="indefinite" path={d} />
-                  </circle>
-                )}
-                <g transform={`translate(${pillX}, ${pillY})`}>
-                  <rect x="-28" y="-10" width="56" height="20" rx="10" fill="#09101d" stroke="rgba(56,189,248,0.42)" strokeWidth="1" />
-                  <text x="0" y="3.5" textAnchor="middle" fill="#7dd3fc" fontSize="9.5" fontFamily="JetBrains Mono, monospace" fontWeight="600">
-                    {up.rtt}
+                <circle cx="92" cy={mHubY + 46} r="2.5" fill="#38bdf8" />
+                {targets.map((rt, idx) => {
+                  const cy = mTreeStartY + idx * mTreeStep + 27
+                  const startY = idx === 0 ? mTreeStartY + 10 : mTreeStartY + (idx - 1) * mTreeStep + 27
+                  const d = trunkBranchPath(mTrunkX, startY, 54, cy)
+                  const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
+                  const stroke = !rt.online ? '#f43f5e' : isSel ? '#38bdf8' : '#22d3ee'
+                  return (
+                    <g key={`m-bus-w-${rt.id}`}>
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke={stroke}
+                        strokeWidth={isSel ? 2.4 : 1.7}
+                        strokeDasharray={rt.online ? undefined : '4 4'}
+                        opacity={isSel ? 1 : 0.8}
+                      />
+                      <circle cx={mTrunkX} cy={startY} r="2.2" fill="#38bdf8" opacity="0.7" />
+                      <circle cx="54" cy={cy} r="2.4" fill={rt.online ? '#22d3ee' : '#f43f5e'} />
+                    </g>
+                  )
+                })}
+              </g>
+            )}
+
+            {/* Empty single-node target placeholder on Mobile */}
+            {targets.length === 0 && (
+              <g>
+                <path d={vCurve(180, mHubY + 46, 180, mBotY - 30)} fill="none" stroke="rgba(148,163,184,0.32)" strokeWidth="1.5" strokeDasharray="5 5" />
+                <g
+                  transform={`translate(180, ${mBotY})`}
+                  onClick={() => onAddNode?.()}
+                  className={onAddNode ? 'cursor-pointer' : undefined}
+                >
+                  <rect x="-118" y="-28" width="236" height="56" rx="13" fill="#0b101b" stroke="rgba(148,163,184,0.28)" strokeDasharray="4 4" strokeWidth="1.2" />
+                  <text x="0" y="-3" textAnchor="middle" fill="#cbd5e1" fontSize="11" fontWeight="600" fontFamily="Inter, system-ui, sans-serif">
+                    {L('+ Add Peer Server', '+ Tambah Server Lain')}
+                  </text>
+                  <text x="0" y="14" textAnchor="middle" fill="#78869b" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+                    {L('Single-instance direct mode', 'Mode satu server aktif')}
                   </text>
                 </g>
               </g>
-            )
-          })}
+            )}
 
-          {/* Mobile Mode A (0..2 targets): Classic Symmetric Y-Branching Graph */}
-          {!mUseTreeBus &&
-            targets.map((rt, idx) => {
-              const x = targets.length === 1 ? 180 : idx === 0 ? 92 : 268
-              const hx = targets.length === 1 ? 180 : idx === 0 ? 142 : 218
-              const d = vCurve(hx, mHubY + 46, x, mBotY - 31)
-              const isSel =
-                (selected.kind === 'peer' && rt.kind === 'peer' && selected.nodeId === rt.id) ||
-                (selected.kind === 'probes' && rt.kind === 'probes')
-              const stroke = !rt.online
-                ? rt.kind === 'probes'
-                  ? '#f59e0b'
-                  : '#f43f5e'
-                : isSel
-                ? '#38bdf8'
-                : 'url(#m-wire-ok)'
-              const pillX = (hx + x) / 2
-              const pillY = (mHubY + 46 + mBotY - 31) / 2
+            {/* Mobile Upstream Nodes */}
+            {upstream.map((up, idx) => {
+              const ux = idx === 0 ? mLeftUpX : mRightUpX
+              const active = selected.kind === 'edge' && selected.target === up.id
               return (
-                <g key={`m-edge-y-${rt.id}`}>
+                <g
+                  key={`m-up-${up.id}`}
+                  transform={`translate(${ux}, ${mTopY})`}
+                  onClick={() => setSelected({ kind: 'edge', target: up.id })}
+                  role="button"
+                  tabIndex={0}
+                  className="cursor-pointer focus:outline-none"
+                >
+                  <rect
+                    x="-76"
+                    y="-26"
+                    width="152"
+                    height="52"
+                    rx="13"
+                    fill="#0b101b"
+                    stroke={active ? '#38bdf8' : 'rgba(226,232,240,0.14)'}
+                    strokeWidth={active ? 2 : 1.1}
+                  />
+                  <circle cx="-59" cy="-7" r="3.8" fill={up.ok ? '#38bdf8' : '#f59e0b'} />
+                  <text x="-49" y="-3" fill="#f8fafc" fontSize="11.5" fontWeight="700" fontFamily="Inter, system-ui, sans-serif">
+                    {up.shortTitle}
+                  </text>
+                  <text x="-63" y="14" fill="#78869b" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+                    {up.sub}
+                  </text>
+                </g>
+              )
+            })}
+
+            {/* Mobile Focal Hub Node (100% Pure Network Telemetry) */}
+            <g
+              transform={`translate(180, ${mHubY})`}
+              onClick={handleSelectHub}
+              role="button"
+              tabIndex={0}
+              className="cursor-pointer focus:outline-none"
+            >
+              <rect
+                x="-132"
+                y="-46"
+                width="264"
+                height="92"
+                rx="16"
+                fill="#0d1424"
+                stroke={selected.kind === 'hub' ? '#38bdf8' : 'rgba(56,189,248,0.45)'}
+                strokeWidth={selected.kind === 'hub' ? 2.2 : 1.4}
+              />
+              <rect x="-116" y="-35" width="48" height="15" rx="7.5" fill="rgba(56,189,248,0.18)" />
+              <text x="-92" y="-24.5" textAnchor="middle" fill="#7dd3fc" fontSize="9" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                {L('HUB', 'PUSAT')}
+              </text>
+              <text x="-60" y="-24.5" fill="#94a3b8" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+                {hubCity}
+              </text>
+              <circle cx="112" cy="-27" r="4.5" fill={hubOnline ? '#38bdf8' : '#f43f5e'} />
+              <text x="-116" y="1" fill="#f8fafc" fontSize="14.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                {(hubNode?.id || 'hub').slice(0, 22)}
+              </text>
+              <text x="-116" y="21" fill="#7dd3fc" fontSize="10" fontFamily="JetBrains Mono, monospace">
+                ↓ {hubRX} · ↑ {hubTX}
+              </text>
+              <text x="-116" y="36" fill="#94a3b8" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+                {hubTCP} TCP · {hubPorts.total} {L('ports', 'port')} ({hubPorts.pub} {L('pub', 'publik')})
+              </text>
+            </g>
+
+            {/* Mobile Mode A Peer Cards (1..2 peer instances) */}
+            {!mUseTreeBus &&
+              targets.map((rt, idx) => {
+                const single = targets.length === 1
+                const x = single ? 180 : idx === 0 ? 92 : 268
+                const cardW = single ? 248 : 152
+                const halfW = cardW / 2
+                const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
+                const dotColor = rt.online ? '#38bdf8' : '#f43f5e'
+                return (
+                  <g
+                    key={`m-dn-y-${rt.id}`}
+                    transform={`translate(${x}, ${mBotY})`}
+                    onClick={() => handleSelectPeer(rt.id)}
+                    role="button"
+                    tabIndex={0}
+                    className="cursor-pointer focus:outline-none"
+                  >
+                    <rect
+                      x={-halfW}
+                      y="-31"
+                      width={cardW}
+                      height="62"
+                      rx="13"
+                      fill="#0b101b"
+                      stroke={isSel ? '#38bdf8' : rt.online ? 'rgba(226,232,240,0.15)' : 'rgba(244,63,94,0.45)'}
+                      strokeWidth={isSel ? 2 : 1.1}
+                    />
+                    <circle cx={-halfW + 14} cy="-10" r="3.6" fill={dotColor} />
+                    <text x={-halfW + 24} y="-6.5" fill="#f8fafc" fontSize={single ? '12' : '10.8'} fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                      {rt.label.length > (single ? 22 : 16) ? rt.label.slice(0, single ? 21 : 15) + '…' : rt.label}
+                    </text>
+                    <text x={-halfW + 12} y="14" fill="#94a3b8" fontSize={single ? '9.5' : '8.6'} fontFamily="JetBrains Mono, monospace">
+                      {rt.shortSub.length > (single ? 28 : 18) ? rt.shortSub.slice(0, single ? 27 : 17) + '…' : rt.shortSub}
+                    </text>
+                    <rect x={halfW - 36} y="4" width="26" height="14" rx="5" fill="rgba(56,189,248,0.14)" />
+                    <text x={halfW - 23} y="13.5" textAnchor="middle" fill="#7dd3fc" fontSize="8" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                      {rt.mode}
+                    </text>
+                  </g>
+                )
+              })}
+
+            {/* Mobile Mode B Peer Rows (3+ peer instances): Full-Width Tree Bus Cards with inline RTT */}
+            {mUseTreeBus &&
+              targets.map((rt, idx) => {
+                const cy = mTreeStartY + idx * mTreeStep + 27
+                const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
+                const dotColor = rt.online ? '#38bdf8' : '#f43f5e'
+                return (
+                  <g
+                    key={`m-bus-n-${rt.id}`}
+                    transform={`translate(54, ${cy - 27})`}
+                    onClick={() => handleSelectPeer(rt.id)}
+                    role="button"
+                    tabIndex={0}
+                    className="cursor-pointer focus:outline-none"
+                  >
+                    <rect
+                      x="0"
+                      y="0"
+                      width="292"
+                      height="54"
+                      rx="13"
+                      fill="#0b101b"
+                      stroke={isSel ? '#38bdf8' : rt.online ? 'rgba(226,232,240,0.15)' : 'rgba(244,63,94,0.45)'}
+                      strokeWidth={isSel ? 2 : 1.1}
+                    />
+                    <circle cx="15" cy="19" r="3.8" fill={dotColor} />
+                    <text x="26" y="23" fill="#f8fafc" fontSize="11.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                      {rt.label.length > 20 ? rt.label.slice(0, 19) + '…' : rt.label}
+                    </text>
+                    <text x="14" y="41" fill="#94a3b8" fontSize="9.3" fontFamily="JetBrains Mono, monospace">
+                      {rt.sub.length > 28 ? rt.sub.slice(0, 27) + '…' : rt.sub}
+                    </text>
+                    <rect
+                      x="212"
+                      y="15"
+                      width="68"
+                      height="24"
+                      rx="12"
+                      fill="#09101d"
+                      stroke={rt.online ? 'rgba(34,211,238,0.45)' : 'rgba(244,63,94,0.5)'}
+                      strokeWidth="1"
+                    />
+                    <text
+                      x="246"
+                      y="30.5"
+                      textAnchor="middle"
+                      fill={rt.online ? '#67e8f9' : '#fda4af'}
+                      fontSize="9.5"
+                      fontFamily="JetBrains Mono, monospace"
+                      fontWeight="600"
+                    >
+                      {rt.rttText}
+                    </text>
+                  </g>
+                )
+              })}
+          </svg>
+        ) : (
+          <svg
+            viewBox={`0 0 ${DW} ${DH}`}
+            className="w-full h-auto block select-none"
+            role="img"
+            aria-label={L('Live OCI Network Topology Map', 'Peta Topologi Jaringan OCI Langsung')}
+          >
+            <defs>
+              <linearGradient id="d-wire-ok" gradientUnits="userSpaceOnUse" x1={dLeftX} y1="0" x2={dRightX} y2="0">
+                <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.58" />
+                <stop offset="50%" stopColor="#38bdf8" stopOpacity="0.95" />
+                <stop offset="100%" stopColor="#22d3ee" stopOpacity="0.82" />
+              </linearGradient>
+            </defs>
+
+            {/* Wires: Left Upstream -> Hub */}
+            {upstream.map((up, idx) => {
+              const ly = dLeftY[idx]
+              const d = hCurve(dLeftX + 98, ly, dHubX - 114, dHubY)
+              const active = selected.kind === 'edge' && selected.target === up.id
+              const midX = (dLeftX + 98 + dHubX - 114) / 2
+              const midY = (ly + dHubY) / 2
+              return (
+                <g key={`d-edge-l-${up.id}`}>
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={active ? '#38bdf8' : 'url(#d-wire-ok)'}
+                    strokeWidth={active ? 2.6 : 1.8}
+                    strokeDasharray={up.ok ? undefined : '5 5'}
+                    opacity={active ? 1 : 0.82}
+                  />
+                  <circle cx={dLeftX + 98} cy={ly} r="2.8" fill={up.ok ? '#38bdf8' : '#f59e0b'} />
+                  <circle cx={dHubX - 114} cy={dHubY} r="2.8" fill="#38bdf8" />
+                  <g transform={`translate(${midX}, ${midY})`}>
+                    <rect x="-34" y="-11" width="68" height="22" rx="11" fill="#09101d" stroke="rgba(56,189,248,0.38)" strokeWidth="1" />
+                    <text x="0" y="4" textAnchor="middle" fill="#7dd3fc" fontSize="10.5" fontFamily="JetBrains Mono, monospace" fontWeight="600">
+                      {up.rtt}
+                    </text>
+                  </g>
+                </g>
+              )
+            })}
+
+            {/* Wires: Hub -> Right Peer Instances */}
+            {targets.map((rt, idx) => {
+              const ry = dRightY[idx]
+              const d = hCurve(dHubX + 114, dHubY, dRightX - 104, ry)
+              const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
+              const stroke = !rt.online ? '#f43f5e' : isSel ? '#38bdf8' : 'url(#d-wire-ok)'
+              const pt = hCurvePoint(dHubX + 114, dHubY, dRightX - 104, ry, dCompact ? 0.56 : 0.5)
+              return (
+                <g key={`d-edge-r-${rt.id}`}>
                   <path
                     d={d}
                     fill="none"
                     stroke={stroke}
-                    strokeWidth={isSel ? 2.5 : 1.8}
-                    strokeDasharray={rt.online ? undefined : '5 4'}
-                    opacity={isSel ? 1 : 0.85}
+                    strokeWidth={isSel ? 2.8 : 1.9}
+                    strokeDasharray={rt.online ? undefined : '6 5'}
+                    opacity={isSel ? 1 : 0.86}
                   />
-                  {animateWires && rt.online && (
-                    <circle r="2.9" fill={rt.kind === 'probes' ? '#22d3ee' : '#38bdf8'}>
-                      <animateMotion dur={`${2.1 + idx * 0.45}s`} repeatCount="indefinite" path={d} />
-                    </circle>
-                  )}
-                  <g transform={`translate(${pillX}, ${pillY})`}>
+                  <circle cx={dHubX + 114} cy={dHubY} r="2.8" fill="#38bdf8" />
+                  <circle cx={dRightX - 104} cy={ry} r="2.8" fill={rt.online ? '#22d3ee' : '#f43f5e'} />
+                  <g transform={`translate(${pt.x}, ${pt.y})`}>
                     <rect
-                      x="-31"
-                      y="-10"
-                      width="62"
-                      height="20"
-                      rx="10"
+                      x="-36"
+                      y="-10.5"
+                      width="72"
+                      height="21"
+                      rx="10.5"
                       fill="#09101d"
                       stroke={rt.online ? 'rgba(34,211,238,0.45)' : 'rgba(244,63,94,0.5)'}
                       strokeWidth="1"
@@ -391,7 +618,7 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
                       y="3.5"
                       textAnchor="middle"
                       fill={rt.online ? '#67e8f9' : '#fda4af'}
-                      fontSize="9.5"
+                      fontSize="10"
                       fontFamily="JetBrains Mono, monospace"
                       fontWeight="600"
                     >
@@ -402,523 +629,155 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
               )
             })}
 
-          {/* Mobile Mode B (3+ targets / 5-10+ servers): Clean Left-Trunk Tree Bus (ZERO crossing wires) */}
-          {mUseTreeBus && (
-            <g>
-              {/* Curved feeder from Hub bottom-left port into the vertical backbone trunk */}
-              <path
-                d={`M 92 ${mHubY + 46} C 92 ${mHubY + 62}, ${mTrunkX} ${mHubY + 52}, ${mTrunkX} ${mTreeStartY + 12}`}
-                fill="none"
-                stroke="#38bdf8"
-                strokeWidth="2"
-                opacity="0.88"
-              />
-              {targets.map((rt, idx) => {
-                const cy = mTreeStartY + idx * mTreeStep + 27
-                const startY = idx === 0 ? mTreeStartY + 10 : mTreeStartY + (idx - 1) * mTreeStep + 27
-                const d = trunkBranchPath(mTrunkX, startY, 54, cy)
-                const isSel =
-                  (selected.kind === 'peer' && rt.kind === 'peer' && selected.nodeId === rt.id) ||
-                  (selected.kind === 'probes' && rt.kind === 'probes')
-                const stroke = !rt.online
-                  ? rt.kind === 'probes'
-                    ? '#f59e0b'
-                    : '#f43f5e'
-                  : isSel
-                  ? '#38bdf8'
-                  : '#22d3ee'
-                return (
-                  <g key={`m-bus-w-${rt.id}`}>
-                    <path
-                      d={d}
-                      fill="none"
-                      stroke={stroke}
-                      strokeWidth={isSel ? 2.4 : 1.7}
-                      strokeDasharray={rt.online ? undefined : '4 4'}
-                      opacity={isSel ? 1 : 0.78}
-                    />
-                    <circle cx={mTrunkX} cy={startY} r="2.2" fill="#38bdf8" opacity="0.65" />
-                    {animateWires && rt.online && (
-                      <circle r="2.6" fill={rt.kind === 'probes' ? '#22d3ee' : '#38bdf8'}>
-                        <animateMotion dur={`${1.8 + (idx % 4) * 0.35}s`} repeatCount="indefinite" path={d} />
-                      </circle>
-                    )}
-                  </g>
-                )
-              })}
-            </g>
-          )}
-
-          {/* Empty single-node target placeholder on Mobile */}
-          {targets.length === 0 && (
-            <g>
-              <path d={vCurve(180, mHubY + 46, 180, mBotY - 30)} fill="none" stroke="rgba(148,163,184,0.32)" strokeWidth="1.5" strokeDasharray="5 5" />
-              <g transform={`translate(180, ${mBotY})`} onClick={() => onNavigate?.('endpoints')} className="cursor-pointer">
-                <rect x="-112" y="-28" width="224" height="56" rx="13" fill="#0b101b" stroke="rgba(148,163,184,0.28)" strokeDasharray="4 4" strokeWidth="1.2" />
-                <text x="0" y="-3" textAnchor="middle" fill="#cbd5e1" fontSize="11" fontWeight="600" fontFamily="Inter, system-ui, sans-serif">
-                  {L('+ Add Server / Endpoint', '+ Tambah Server / Endpoint')}
-                </text>
-                <text x="0" y="14" textAnchor="middle" fill="#78869b" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
-                  {L('Single-node direct mode', 'Mode satu server aktif')}
-                </text>
-              </g>
-            </g>
-          )}
-
-          {/* Mobile Upstream Nodes */}
-          {upstream.map((up, idx) => {
-            const ux = idx === 0 ? mLeftUpX : mRightUpX
-            const active = selected.kind === 'edge' && selected.target === up.id
-            return (
-              <g
-                key={`m-up-${up.id}`}
-                transform={`translate(${ux}, ${mTopY})`}
-                onClick={() => setSelected({ kind: 'edge', target: up.id })}
-                role="button"
-                tabIndex={0}
-                className="cursor-pointer focus:outline-none"
-              >
-                <rect
-                  x="-76"
-                  y="-26"
-                  width="152"
-                  height="52"
-                  rx="13"
-                  fill="#0b101b"
-                  stroke={active ? '#38bdf8' : 'rgba(226,232,240,0.14)'}
-                  strokeWidth={active ? 2 : 1.1}
+            {/* Empty Right Target Placeholder */}
+            {targets.length === 0 && (
+              <g>
+                <path
+                  d={hCurve(dHubX + 114, dHubY, dRightX - 104, dHubY)}
+                  fill="none"
+                  stroke="rgba(148,163,184,0.32)"
+                  strokeWidth="1.5"
+                  strokeDasharray="6 6"
                 />
-                <circle cx="-59" cy="-7" r="3.8" fill={up.ok ? '#38bdf8' : '#f59e0b'} />
-                <text x="-49" y="-3" fill="#f8fafc" fontSize="11.5" fontWeight="700" fontFamily="Inter, system-ui, sans-serif">
-                  {up.shortTitle}
-                </text>
-                <text x="-63" y="14" fill="#78869b" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
-                  {up.sub}
-                </text>
+                <g
+                  transform={`translate(${dRightX}, ${dHubY})`}
+                  onClick={() => onAddNode?.()}
+                  className={onAddNode ? 'cursor-pointer' : undefined}
+                >
+                  <rect x="-104" y="-32" width="208" height="64" rx="14" fill="#0b101b" stroke="rgba(148,163,184,0.28)" strokeDasharray="5 4" strokeWidth="1.2" />
+                  <text x="0" y="-4" textAnchor="middle" fill="#cbd5e1" fontSize="11.5" fontWeight="600" fontFamily="Inter, system-ui, sans-serif">
+                    {L('+ Add Peer Server', '+ Tambah Server Lain')}
+                  </text>
+                  <text x="0" y="14" textAnchor="middle" fill="#78869b" fontSize="10" fontFamily="JetBrains Mono, monospace">
+                    {L('Single-instance mode active', 'Mode satu server aktif')}
+                  </text>
+                </g>
               </g>
-            )
-          })}
+            )}
 
-          {/* Mobile Focal Hub Node (100% Pure Network Telemetry) */}
-          <g
-            transform={`translate(180, ${mHubY})`}
-            onClick={handleSelectHub}
-            role="button"
-            tabIndex={0}
-            className="cursor-pointer focus:outline-none"
-          >
-            <rect
-              x="-132"
-              y="-46"
-              width="264"
-              height="92"
-              rx="16"
-              fill="#0d1424"
-              stroke={selected.kind === 'hub' ? '#38bdf8' : 'rgba(56,189,248,0.45)'}
-              strokeWidth={selected.kind === 'hub' ? 2.2 : 1.4}
-            />
-            <rect x="-116" y="-35" width="48" height="15" rx="7.5" fill="rgba(56,189,248,0.18)" />
-            <text x="-92" y="-24.5" textAnchor="middle" fill="#7dd3fc" fontSize="9" fontWeight="700" fontFamily="JetBrains Mono, monospace">
-              {L('HUB', 'PUSAT')}
-            </text>
-            <text x="-60" y="-24.5" fill="#94a3b8" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
-              {hubCity}
-            </text>
-            <circle cx="112" cy="-27" r="4.5" fill={hubOnline ? '#38bdf8' : '#f43f5e'} />
-            <text x="-116" y="1" fill="#f8fafc" fontSize="14.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
-              {(hubNode?.id || 'hub').slice(0, 22)}
-            </text>
-            <text x="-116" y="21" fill="#7dd3fc" fontSize="10" fontFamily="JetBrains Mono, monospace">
-              ↓ {hubRX} · ↑ {hubTX}
-            </text>
-            <text x="-116" y="36" fill="#94a3b8" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
-              {hubTCP} TCP · {hubPorts.total} {L('ports', 'port')} ({hubPorts.pub} {L('pub', 'publik')})
-            </text>
-          </g>
-
-          {/* Mobile Mode A Target Cards (0..2 targets) */}
-          {!mUseTreeBus &&
-            targets.map((rt, idx) => {
-              const x = targets.length === 1 ? 180 : idx === 0 ? 92 : 268
-              const isSel =
-                (selected.kind === 'peer' && rt.kind === 'peer' && selected.nodeId === rt.id) ||
-                (selected.kind === 'probes' && rt.kind === 'probes')
-              const dotColor = rt.online
-                ? rt.kind === 'probes'
-                  ? '#22d3ee'
-                  : '#38bdf8'
-                : rt.kind === 'probes'
-                ? '#f59e0b'
-                : '#f43f5e'
+            {/* Desktop Left Upstream Nodes */}
+            {upstream.map((up, idx) => {
+              const active = selected.kind === 'edge' && selected.target === up.id
               return (
                 <g
-                  key={`m-dn-y-${rt.id}`}
-                  transform={`translate(${x}, ${mBotY})`}
-                  onClick={() => handleSelectTarget(rt)}
+                  key={up.id}
+                  transform={`translate(${dLeftX}, ${dLeftY[idx]})`}
+                  onClick={() => setSelected({ kind: 'edge', target: up.id })}
                   role="button"
                   tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') setSelected({ kind: 'edge', target: up.id })
+                  }}
                   className="cursor-pointer focus:outline-none"
                 >
                   <rect
-                    x="-76"
-                    y="-31"
-                    width="152"
-                    height="62"
+                    x="-98"
+                    y="-30"
+                    width="196"
+                    height="60"
+                    rx="14"
+                    fill="#0b101b"
+                    stroke={active ? '#38bdf8' : 'rgba(226,232,240,0.14)'}
+                    strokeWidth={active ? 2 : 1.2}
+                  />
+                  <circle cx="-78" cy="-8" r="4.5" fill={up.ok ? '#38bdf8' : '#f59e0b'} />
+                  <text x="-66" y="-4" fill="#f8fafc" fontSize="12.5" fontWeight="700" fontFamily="Inter, system-ui, sans-serif">
+                    {up.title}
+                  </text>
+                  <text x="-82" y="15" fill="#78869b" fontSize="10.5" fontFamily="JetBrains Mono, monospace">
+                    {up.sub}
+                  </text>
+                </g>
+              )
+            })}
+
+            {/* Desktop Center Focal Hub Node (100% Pure Network Telemetry) */}
+            <g
+              transform={`translate(${dHubX}, ${dHubY})`}
+              onClick={handleSelectHub}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') handleSelectHub()
+              }}
+              className="cursor-pointer focus:outline-none"
+            >
+              <rect
+                x="-114"
+                y="-54"
+                width="228"
+                height="108"
+                rx="18"
+                fill="#0d1424"
+                stroke={selected.kind === 'hub' ? '#38bdf8' : 'rgba(56,189,248,0.45)'}
+                strokeWidth={selected.kind === 'hub' ? 2.4 : 1.5}
+              />
+              <rect x="-98" y="-42" width="54" height="16" rx="8" fill="rgba(56,189,248,0.16)" />
+              <text x="-71" y="-31" textAnchor="middle" fill="#7dd3fc" fontSize="9.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                {L('HUB', 'PUSAT')}
+              </text>
+              <text x="-36" y="-31" fill="#94a3b8" fontSize="10" fontFamily="JetBrains Mono, monospace">
+                {hubCity}
+              </text>
+              <circle cx="94" cy="-34" r="5" fill={hubOnline ? '#38bdf8' : '#f43f5e'} />
+              <text x="-98" y="-4" fill="#f8fafc" fontSize="15.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                {(hubNode?.id || 'hub').slice(0, 18)}
+              </text>
+              <text x="-98" y="17" fill="#7dd3fc" fontSize="10.5" fontFamily="JetBrains Mono, monospace">
+                ↓ {hubRX} · ↑ {hubTX}
+              </text>
+              <text x="-98" y="36" fill="#94a3b8" fontSize="10" fontFamily="JetBrains Mono, monospace">
+                {hubTCP} TCP · {hubPorts.total} {L('ports', 'port')} ({hubPorts.pub} {L('pub', 'publik')})
+              </text>
+            </g>
+
+            {/* Desktop Right Peer Instance Nodes */}
+            {targets.map((rt, idx) => {
+              const ry = dRightY[idx]
+              const halfH = dCardH / 2
+              const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
+              const dotColor = rt.online ? '#38bdf8' : '#f43f5e'
+              return (
+                <g
+                  key={rt.id}
+                  transform={`translate(${dRightX}, ${ry})`}
+                  onClick={() => handleSelectPeer(rt.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') handleSelectPeer(rt.id)
+                  }}
+                  className="cursor-pointer focus:outline-none"
+                >
+                  <rect
+                    x="-104"
+                    y={-halfH}
+                    width="208"
+                    height={dCardH}
                     rx="13"
                     fill="#0b101b"
                     stroke={isSel ? '#38bdf8' : rt.online ? 'rgba(226,232,240,0.15)' : 'rgba(244,63,94,0.45)'}
-                    strokeWidth={isSel ? 2 : 1.1}
+                    strokeWidth={isSel ? 2 : 1.2}
                   />
-                  <circle cx="-62" cy="-10" r="3.6" fill={dotColor} />
-                  <text x="-53" y="-6.5" fill="#f8fafc" fontSize="10.8" fontWeight="700" fontFamily="JetBrains Mono, monospace">
-                    {rt.label.length > 16 ? rt.label.slice(0, 15) + '…' : rt.label}
+                  <circle cx="-84" cy={dCompact ? -8 : -10} r="4.2" fill={dotColor} />
+                  <text x="-72" y={dCompact ? -4 : -6} fill="#f8fafc" fontSize={dCompact ? '12' : '13'} fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                    {rt.label.slice(0, 17)}
                   </text>
-                  <text x="-64" y="14" fill="#94a3b8" fontSize="8.6" fontFamily="JetBrains Mono, monospace">
-                    {rt.shortSub.length > 20 ? rt.shortSub.slice(0, 19) + '…' : rt.shortSub}
-                  </text>
-                  <rect x="40" y="4" width="26" height="14" rx="5" fill="rgba(56,189,248,0.14)" />
-                  <text x="53" y="13.5" textAnchor="middle" fill="#7dd3fc" fontSize="8" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                  <rect x="64" y={dCompact ? -17 : -20} width="30" height="15" rx="6" fill="rgba(56,189,248,0.12)" />
+                  <text x="79" y={dCompact ? -6.5 : -9.5} textAnchor="middle" fill="#7dd3fc" fontSize="9" fontWeight="700" fontFamily="JetBrains Mono, monospace">
                     {rt.mode}
                   </text>
-                </g>
-              )
-            })}
-
-          {/* Mobile Mode B Target Rows (3+ targets / 5-10+ servers): Full-Width Tree Bus Cards with inline RTT */}
-          {mUseTreeBus &&
-            targets.map((rt, idx) => {
-              const cy = mTreeStartY + idx * mTreeStep + 27
-              const isSel =
-                (selected.kind === 'peer' && rt.kind === 'peer' && selected.nodeId === rt.id) ||
-                (selected.kind === 'probes' && rt.kind === 'probes')
-              const dotColor = rt.online
-                ? rt.kind === 'probes'
-                  ? '#22d3ee'
-                  : '#38bdf8'
-                : rt.kind === 'probes'
-                ? '#f59e0b'
-                : '#f43f5e'
-              return (
-                <g
-                  key={`m-bus-n-${rt.id}`}
-                  transform={`translate(54, ${cy - 27})`}
-                  onClick={() => handleSelectTarget(rt)}
-                  role="button"
-                  tabIndex={0}
-                  className="cursor-pointer focus:outline-none"
-                >
-                  <rect
-                    x="0"
-                    y="0"
-                    width="292"
-                    height="54"
-                    rx="13"
-                    fill="#0b101b"
-                    stroke={isSel ? '#38bdf8' : rt.online ? 'rgba(226,232,240,0.15)' : 'rgba(244,63,94,0.45)'}
-                    strokeWidth={isSel ? 2 : 1.1}
-                  />
-                  <circle cx="15" cy="19" r="3.8" fill={dotColor} />
-                  <text x="26" y="23" fill="#f8fafc" fontSize="11.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
-                    {rt.label.length > 20 ? rt.label.slice(0, 19) + '…' : rt.label}
-                  </text>
-                  <text x="14" y="41" fill="#94a3b8" fontSize="9.3" fontFamily="JetBrains Mono, monospace">
-                    {rt.sub.length > 28 ? rt.sub.slice(0, 27) + '…' : rt.sub}
-                  </text>
-                  <rect
-                    x="212"
-                    y="15"
-                    width="68"
-                    height="24"
-                    rx="12"
-                    fill="#09101d"
-                    stroke={rt.online ? 'rgba(34,211,238,0.45)' : 'rgba(244,63,94,0.5)'}
-                    strokeWidth="1"
-                  />
-                  <text
-                    x="246"
-                    y="30.5"
-                    textAnchor="middle"
-                    fill={rt.online ? '#67e8f9' : '#fda4af'}
-                    fontSize="9.5"
-                    fontFamily="JetBrains Mono, monospace"
-                    fontWeight="600"
-                  >
-                    {rt.rttText}
+                  <text x="-88" y={dCompact ? 13 : 15} fill="#78869b" fontSize="10" fontFamily="JetBrains Mono, monospace">
+                    {rt.sub.slice(0, 28)}
                   </text>
                 </g>
               )
             })}
-        </svg>
-        ) : (
-        <svg
-          viewBox={`0 0 ${DW} ${DH}`}
-          className="w-full h-auto block select-none"
-          role="img"
-          aria-label={L('Live OCI Network Topology Map', 'Peta Topologi Jaringan OCI Langsung')}
-        >
-          <defs>
-            <pattern id="d-topo-grid" width="28" height="28" patternUnits="userSpaceOnUse">
-              <circle cx="2" cy="2" r="1" fill="rgba(148,163,184,0.12)" />
-            </pattern>
-            <radialGradient id="d-hub-glow" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="rgba(56,189,248,0.22)" />
-              <stop offset="100%" stopColor="rgba(56,189,248,0)" />
-            </radialGradient>
-            <linearGradient id="d-wire-ok" gradientUnits="userSpaceOnUse" x1={dLeftX} y1="0" x2={dRightX} y2="0">
-              <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.55" />
-              <stop offset="50%" stopColor="#38bdf8" stopOpacity="0.95" />
-              <stop offset="100%" stopColor="#22d3ee" stopOpacity="0.8" />
-            </linearGradient>
-          </defs>
-
-          <rect width={DW} height={DH} fill="url(#d-topo-grid)" />
-          <circle cx={dHubX} cy={dHubY} r="138" fill="url(#d-hub-glow)" />
-
-          {/* Wires: Left Upstream -> Hub */}
-          {upstream.map((up, idx) => {
-            const ly = dLeftY[idx]
-            const d = hCurve(dLeftX + 98, ly, dHubX - 114, dHubY)
-            const active = selected.kind === 'edge' && selected.target === up.id
-            const midX = (dLeftX + 98 + dHubX - 114) / 2
-            const midY = (ly + dHubY) / 2
-            return (
-              <g key={`d-edge-l-${up.id}`}>
-                <path
-                  d={d}
-                  fill="none"
-                  stroke={active ? '#38bdf8' : 'url(#d-wire-ok)'}
-                  strokeWidth={active ? 2.6 : 1.8}
-                  strokeDasharray={up.ok ? undefined : '5 5'}
-                  opacity={active ? 1 : 0.78}
-                />
-                {animateWires && up.ok && (
-                  <circle r="3.2" fill="#38bdf8">
-                    <animateMotion dur={`${2.6 + idx * 0.7}s`} repeatCount="indefinite" path={d} />
-                  </circle>
-                )}
-                <g transform={`translate(${midX}, ${midY})`}>
-                  <rect x="-34" y="-11" width="68" height="22" rx="11" fill="#09101d" stroke="rgba(56,189,248,0.38)" strokeWidth="1" />
-                  <text x="0" y="4" textAnchor="middle" fill="#7dd3fc" fontSize="10.5" fontFamily="JetBrains Mono, monospace" fontWeight="600">
-                    {up.rtt}
-                  </text>
-                </g>
-              </g>
-            )
-          })}
-
-          {/* Wires: Hub -> Right Peers & Endpoints (staggered RTT pills for 6-20+ nodes) */}
-          {targets.map((rt, idx) => {
-            const ry = dRightY[idx]
-            const d = hCurve(dHubX + 114, dHubY, dRightX - 104, ry)
-            const isSel =
-              (selected.kind === 'peer' && rt.kind === 'peer' && selected.nodeId === rt.id) ||
-              (selected.kind === 'probes' && rt.kind === 'probes')
-            const stroke = !rt.online
-              ? rt.kind === 'probes'
-                ? '#f59e0b'
-                : '#f43f5e'
-              : isSel
-              ? '#38bdf8'
-              : 'url(#d-wire-ok)'
-            // Place RTT pill cleanly along the actual cubic Bezier curve with generous visible wire on both ends
-            const pt = hCurvePoint(dHubX + 114, dHubY, dRightX - 104, ry, dCompact ? 0.56 : 0.5)
-            const pillX = pt.x
-            const pillY = pt.y
-            return (
-              <g key={`d-edge-r-${rt.id}`}>
-                <path
-                  d={d}
-                  fill="none"
-                  stroke={stroke}
-                  strokeWidth={isSel ? 2.8 : 1.9}
-                  strokeDasharray={rt.online ? undefined : '6 5'}
-                  opacity={isSel ? 1 : 0.84}
-                />
-                {animateWires && rt.online && (
-                  <circle r="3.2" fill={rt.kind === 'probes' ? '#22d3ee' : '#38bdf8'}>
-                    <animateMotion dur={`${2.2 + (idx % 5) * 0.45}s`} repeatCount="indefinite" path={d} />
-                  </circle>
-                )}
-                <g transform={`translate(${pillX}, ${pillY})`}>
-                  <rect
-                    x="-36"
-                    y="-10.5"
-                    width="72"
-                    height="21"
-                    rx="10.5"
-                    fill="#09101d"
-                    stroke={rt.online ? 'rgba(34,211,238,0.45)' : 'rgba(244,63,94,0.5)'}
-                    strokeWidth="1"
-                  />
-                  <text
-                    x="0"
-                    y="3.5"
-                    textAnchor="middle"
-                    fill={rt.online ? '#67e8f9' : '#fda4af'}
-                    fontSize="10"
-                    fontFamily="JetBrains Mono, monospace"
-                    fontWeight="600"
-                  >
-                    {rt.rttText}
-                  </text>
-                </g>
-              </g>
-            )
-          })}
-
-          {/* Empty Right Target Placeholder */}
-          {targets.length === 0 && (
-            <g>
-              <path
-                d={hCurve(dHubX + 114, dHubY, dRightX - 104, dHubY)}
-                fill="none"
-                stroke="rgba(148,163,184,0.32)"
-                strokeWidth="1.5"
-                strokeDasharray="6 6"
-              />
-              <g transform={`translate(${dRightX}, ${dHubY})`} onClick={() => onNavigate?.('endpoints')} className="cursor-pointer">
-                <rect x="-104" y="-32" width="208" height="64" rx="14" fill="#0b101b" stroke="rgba(148,163,184,0.28)" strokeDasharray="5 4" strokeWidth="1.2" />
-                <text x="0" y="-4" textAnchor="middle" fill="#cbd5e1" fontSize="11.5" fontWeight="600" fontFamily="Inter, system-ui, sans-serif">
-                  {L('+ Add Peer / Endpoint', '+ Tambah Server / Endpoint')}
-                </text>
-                <text x="0" y="14" textAnchor="middle" fill="#78869b" fontSize="10" fontFamily="JetBrains Mono, monospace">
-                  {L('Single-node mode active', 'Mode satu server aktif')}
-                </text>
-              </g>
-            </g>
-          )}
-
-          {/* Desktop Left Upstream Nodes */}
-          {upstream.map((up, idx) => {
-            const active = selected.kind === 'edge' && selected.target === up.id
-            return (
-              <g
-                key={up.id}
-                transform={`translate(${dLeftX}, ${dLeftY[idx]})`}
-                onClick={() => setSelected({ kind: 'edge', target: up.id })}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') setSelected({ kind: 'edge', target: up.id })
-                }}
-                className="cursor-pointer focus:outline-none"
-              >
-                <rect
-                  x="-98"
-                  y="-30"
-                  width="196"
-                  height="60"
-                  rx="14"
-                  fill="#0b101b"
-                  stroke={active ? '#38bdf8' : 'rgba(226,232,240,0.14)'}
-                  strokeWidth={active ? 2 : 1.2}
-                />
-                <circle cx="-78" cy="-8" r="4.5" fill={up.ok ? '#38bdf8' : '#f59e0b'} />
-                <text x="-66" y="-4" fill="#f8fafc" fontSize="12.5" fontWeight="700" fontFamily="Inter, system-ui, sans-serif">
-                  {up.title}
-                </text>
-                <text x="-82" y="15" fill="#78869b" fontSize="10.5" fontFamily="JetBrains Mono, monospace">
-                  {up.sub}
-                </text>
-              </g>
-            )
-          })}
-
-          {/* Desktop Center Focal Hub Node (100% Pure Network Telemetry) */}
-          <g
-            transform={`translate(${dHubX}, ${dHubY})`}
-            onClick={handleSelectHub}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') handleSelectHub()
-            }}
-            className="cursor-pointer focus:outline-none"
-          >
-            <rect
-              x="-114"
-              y="-54"
-              width="228"
-              height="108"
-              rx="18"
-              fill="#0d1424"
-              stroke={selected.kind === 'hub' ? '#38bdf8' : 'rgba(56,189,248,0.45)'}
-              strokeWidth={selected.kind === 'hub' ? 2.4 : 1.5}
-            />
-            <rect x="-98" y="-42" width="54" height="16" rx="8" fill="rgba(56,189,248,0.16)" />
-            <text x="-71" y="-31" textAnchor="middle" fill="#7dd3fc" fontSize="9.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
-              {L('HUB', 'PUSAT')}
-            </text>
-            <text x="-36" y="-31" fill="#94a3b8" fontSize="10" fontFamily="JetBrains Mono, monospace">
-              {hubCity}
-            </text>
-            <circle cx="94" cy="-34" r="5" fill={hubOnline ? '#38bdf8' : '#f43f5e'} />
-            <text x="-98" y="-4" fill="#f8fafc" fontSize="15.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
-              {(hubNode?.id || 'hub').slice(0, 18)}
-            </text>
-            <text x="-98" y="17" fill="#7dd3fc" fontSize="10.5" fontFamily="JetBrains Mono, monospace">
-              ↓ {hubRX} · ↑ {hubTX}
-            </text>
-            <text x="-98" y="36" fill="#94a3b8" fontSize="10" fontFamily="JetBrains Mono, monospace">
-              {hubTCP} TCP · {hubPorts.total} {L('ports', 'port')} ({hubPorts.pub} {L('pub', 'publik')})
-            </text>
-          </g>
-
-          {/* Desktop Right Target Nodes */}
-          {targets.map((rt, idx) => {
-            const ry = dRightY[idx]
-            const halfH = dCardH / 2
-            const isSel =
-              (selected.kind === 'peer' && rt.kind === 'peer' && selected.nodeId === rt.id) ||
-              (selected.kind === 'probes' && rt.kind === 'probes')
-            const dotColor = rt.online
-              ? rt.kind === 'probes'
-                ? '#22d3ee'
-                : '#38bdf8'
-              : rt.kind === 'probes'
-              ? '#f59e0b'
-              : '#f43f5e'
-            return (
-              <g
-                key={rt.id}
-                transform={`translate(${dRightX}, ${ry})`}
-                onClick={() => handleSelectTarget(rt)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') handleSelectTarget(rt)
-                }}
-                className="cursor-pointer focus:outline-none"
-              >
-                <rect
-                  x="-104"
-                  y={-halfH}
-                  width="208"
-                  height={dCardH}
-                  rx="13"
-                  fill="#0b101b"
-                  stroke={isSel ? '#38bdf8' : rt.online ? 'rgba(226,232,240,0.15)' : 'rgba(244,63,94,0.45)'}
-                  strokeWidth={isSel ? 2 : 1.2}
-                />
-                <circle cx="-84" cy={dCompact ? -8 : -10} r="4.2" fill={dotColor} />
-                <text x="-72" y={dCompact ? -4 : -6} fill="#f8fafc" fontSize={dCompact ? '12' : '13'} fontWeight="700" fontFamily="JetBrains Mono, monospace">
-                  {rt.label.slice(0, 17)}
-                </text>
-                <rect x="64" y={dCompact ? -17 : -20} width="30" height="15" rx="6" fill="rgba(56,189,248,0.12)" />
-                <text x="79" y={dCompact ? -6.5 : -9.5} textAnchor="middle" fill="#7dd3fc" fontSize="9" fontWeight="700" fontFamily="JetBrains Mono, monospace">
-                  {rt.mode}
-                </text>
-                <text x="-88" y={dCompact ? 13 : 15} fill="#78869b" fontSize="10" fontFamily="JetBrains Mono, monospace">
-                  {rt.sub.slice(0, 28)}
-                </text>
-              </g>
-            )
-          })}
-        </svg>
+          </svg>
         )}
       </div>
 
-      {/* Pure-Network Live Node Inspector Bar */}
+      {/* Pure-Network Live Instance Inspector Bar */}
       <div className="aurora-elevated rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
         {selected.kind === 'hub' && hubNode && (
           <div className="flex items-center gap-3 min-w-0">
@@ -987,35 +846,6 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
               </div>
             </div>
           </div>
-        )}
-
-        {selected.kind === 'probes' && (
-          <>
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="h-8 w-8 rounded-lg bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center text-cyan-400 shrink-0">
-                <Globe className="h-4 w-4" />
-              </div>
-              <div className="min-w-0 font-mono">
-                <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                  <ShieldCheck className="h-3.5 w-3.5 text-sky-400" />
-                  {probesHealthy}/{probes.length} {L('HTTPS Endpoints Healthy', 'Endpoint HTTPS Normal')}
-                </div>
-                <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                  {L('Average TTFB:', 'Rata-rata TTFB:')} <strong className="text-cyan-400">{avgTTFB} ms</strong> ·{' '}
-                  {L('Probed every 60s with TLS check', 'Dicek tiap 60 dtk lengkap sertifikat TLS')}
-                </div>
-              </div>
-            </div>
-            {onNavigate && (
-              <button
-                type="button"
-                onClick={() => onNavigate('endpoints')}
-                className="px-3 py-1.5 rounded-lg text-[11px] font-mono bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
-              >
-                {L('Open Endpoints & SSL', 'Buka Endpoint & SSL')} <ArrowRight className="h-3 w-3" />
-              </button>
-            )}
-          </>
         )}
       </div>
     </div>

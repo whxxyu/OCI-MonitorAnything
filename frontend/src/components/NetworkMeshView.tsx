@@ -11,7 +11,7 @@ import {
   Search,
   Zap,
 } from 'lucide-react'
-import type { InterconnectSnapshot, MetricSample, NavTab, OverviewNode, PortInfo, ProbeView } from '../types'
+import type { InterconnectSnapshot, MetricSample, OverviewNode, PortInfo } from '../types'
 import { api } from '../lib/api'
 import { fmtBitrate } from '../lib/format'
 import { shortCity, useI18n } from '../lib/i18n'
@@ -22,11 +22,10 @@ import { NetworkTopologyMap } from './NetworkTopologyMap'
 interface NetworkMeshViewProps {
   nodes: OverviewNode[]
   interconnect?: InterconnectSnapshot
-  probes?: ProbeView[]
   selectedNodeId: string
   onSelectNode: (id: string) => void
   onOpenCompute: (nodeId: string) => void
-  onNavigate?: (tab: NavTab) => void
+  onAddNode?: () => void
 }
 
 const RANGES = ['15m', '1h', '6h', '24h', '7d', '30d'] as const
@@ -36,14 +35,13 @@ function isPublicBind(addr: string): boolean {
   return a === '0.0.0.0' || a === '*' || a === '::' || a === '[::]'
 }
 
-export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
+export const NetworkMeshView: React.FC<NetworkMeshViewProps> = React.memo(({
   nodes,
   interconnect,
-  probes = [],
   selectedNodeId,
   onSelectNode,
   onOpenCompute,
-  onNavigate,
+  onAddNode,
 }) => {
   const { lang, L } = useI18n()
   const { masked, maskIP } = usePrivacy()
@@ -202,10 +200,9 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
             <NetworkTopologyMap
               nodes={nodes}
               interconnect={interconnect}
-              probes={probes}
               onSelectNode={onSelectNode}
               onSelectPeer={setSelectedPeerId}
-              onNavigate={onNavigate}
+              onAddNode={onAddNode}
             />
             {activePeer && (
               <div className="aurora-elevated rounded-xl p-4 space-y-2.5">
@@ -462,7 +459,7 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
             <div
               key={n.id}
               onClick={() => onSelectNode(n.id)}
-              className={`aurora-card-interactive rounded-2xl p-5 space-y-3.5 cursor-pointer transition-all ${
+              className={`aurora-card-interactive rounded-2xl p-5 space-y-3.5 cursor-pointer transition-colors ${
                 nodes.length > 1 && selected
                   ? 'ring-1 ring-sky-400/45 shadow-[0_0_24px_-12px_rgba(56,189,248,0.45)]'
                   : ''
@@ -729,4 +726,4 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
       </section>
     </div>
   )
-}
+})
