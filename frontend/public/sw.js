@@ -1,4 +1,4 @@
-const CACHE_NAME = 'oci-ma-shell-v1';
+const CACHE_NAME = 'oci-ma-shell-v2';
 const APP_SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/favicon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -62,8 +62,8 @@ self.addEventListener('push', (event) => {
   let payload = {
     title: 'OCI-MonitorAnything',
     body: 'New infrastructure alert received.',
-    tag: 'oci-ma-alert',
-    url: '/',
+    tag: 'oci-ma-' + Date.now(),
+    url: '/?tab=security',
   };
   try {
     if (event.data) {
@@ -83,22 +83,24 @@ self.addEventListener('push', (event) => {
       body: payload.body || '',
       icon: '/icon-192.png',
       badge: '/icon-192.png',
-      tag: payload.tag || 'oci-ma-alert',
+      tag: payload.tag || ('oci-ma-' + Date.now()),
       renotify: true,
-      data: { url: payload.url || '/' },
+      data: { url: payload.url || '/?tab=security' },
     })
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/?tab=security';
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
         if ('focus' in client) {
-          client.focus();
-          return;
+          if ('navigate' in client && targetUrl !== '/') {
+            client.navigate(targetUrl).catch(() => {});
+          }
+          return client.focus();
         }
       }
       if (self.clients.openWindow) {

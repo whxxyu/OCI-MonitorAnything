@@ -312,8 +312,8 @@ func main() {
 					Body:     body,
 					Severity: severity,
 					NodeID:   nodeID,
-					Tag:      "oci-ma-alert-" + nodeID,
-					URL:      "/",
+					Tag:      fmt.Sprintf("oci-ma-%s-%d", nodeID, time.Now().UnixMilli()),
+					URL:      "/?tab=security",
 				})
 			})
 		} else {

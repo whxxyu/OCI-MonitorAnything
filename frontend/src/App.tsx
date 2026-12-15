@@ -1,8 +1,11 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import {
   Activity,
+  AlertCircle,
+  AlertTriangle,
   Bell,
   Check,
+  CheckCircle2,
   ChevronRight,
   Cloud,
   Command,
@@ -13,6 +16,7 @@ import {
   EyeOff,
   Globe,
   HardDrive,
+  Info,
   Languages,
   LayoutGrid,
   LogOut,
@@ -32,13 +36,14 @@ import {
 } from 'lucide-react'
 import type { AppConfigPublic, NavTab, OverviewPayload } from './types'
 import { api } from './lib/api'
-import { fmtMoney, fmtRelative } from './lib/format'
+import { fmtMoney } from './lib/format'
 import { I18nProvider, shortCity, useI18n } from './lib/i18n'
 import { PrivacyProvider, usePrivacy } from './lib/privacy'
 import { getNavGroups, getNavMeta } from './lib/nav'
 import { LoginView } from './components/LoginView'
 import { BrandMark } from './components/BrandMark'
 import { PulseView } from './components/PulseView'
+import { NotificationCenter } from './components/NotificationCenter'
 
 const CommandPalette = lazy(() => import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })))
 const AddNodeModal = lazy(() => import('./components/AddNodeModal').then((m) => ({ default: m.AddNodeModal })))
@@ -100,6 +105,51 @@ function getTgWebApp(): TelegramWebApp | undefined {
   return (window as unknown as { Telegram?: { WebApp?: TelegramWebApp } }).Telegram?.WebApp
 }
 
+type ToastTone = 'success' | 'error' | 'warning' | 'info'
+
+interface ToastState {
+  id: number
+  msg: string
+  tone: ToastTone
+}
+
+function inferToastTone(msg: string): ToastTone {
+  const m = msg.toLowerCase()
+  if (/(gagal|failed|error|invalid|tidak valid|ditolak|unauthorized|expired|not found|tidak ditemukan|denied)/.test(m)) {
+    return 'error'
+  }
+  if (/(simulat|disimulasikan|peringatan|warning|senyap|silenced|demo mode|mode demo)/.test(m)) {
+    return 'warning'
+  }
+  if (/(berhasil|success|saved|disimpan|tersalin|copied|connected|terhubung|cleared|dibersihkan|terkirim|sent|diaktifkan|enabled|dihapus|deleted|ditandai|acknowledged|diperbarui|updated|synced|selesai|marked)/.test(m)) {
+    return 'success'
+  }
+  return 'info'
+}
+
+const VALID_NAV_TABS: NavTab[] = [
+  'pulse',
+  'endpoints',
+  'network',
+  'compute',
+  'services',
+  'storage',
+  'finops',
+  'runbooks',
+  'security',
+  'settings',
+]
+
+function initialTabFromURL(): NavTab {
+  try {
+    const raw = new URLSearchParams(window.location.search).get('tab') as NavTab | null
+    if (raw && VALID_NAV_TABS.includes(raw)) return raw
+  } catch {
+    // ignore URL parse issues
+  }
+  return 'pulse'
+}
+
 const MOBILE_PRIMARY_TABS: NavTab[] = ['pulse', 'endpoints', 'compute', 'finops']
 
 export default function App() {
@@ -141,7 +191,7 @@ const AppShell: React.FC<{
   const [tgConfigured, setTgConfigured] = useState(false)
   const [tgEnabled, setTgEnabled] = useState(false)
 
-  const [tab, setTab] = useState<NavTab>('pulse')
+  const [tab, setTab] = useState<NavTab>(initialTabFromURL)
   const [selectedNodeId, setSelectedNodeId] = useState('')
   const [computeTab, setComputeTab] = useState<string>('compare')
   const [storageTab, setStorageTab] = useState<string>('compare')
@@ -160,7 +210,8 @@ const AppShell: React.FC<{
   const [overview, setOverview] = useState<OverviewPayload | null>(null)
   const [sseLive, setSseLive] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
-  const [globalToast, setGlobalToast] = useState('')
+  const [globalToast, setGlobalToast] = useState<ToastState | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
   const [digestBusy, setDigestBusy] = useState(false)
 
   const [theme, setTheme] = useState<'dark' | 'light'>(() =>
@@ -228,10 +279,24 @@ const AppShell: React.FC<{
     }
   }, [activeAlertsCount, criticalAlertsCount, resolvedAppName])
 
-  const notify = (msg: string) => {
-    setGlobalToast(msg)
-    window.setTimeout(() => setGlobalToast((cur) => (cur === msg ? '' : cur)), 3600)
+  const notify = (msg: string, tone?: ToastTone) => {
+    if (!msg) return
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current)
+    }
+    const id = Date.now() + Math.random()
+    setGlobalToast({ id, msg, tone: tone || inferToastTone(msg) })
+    toastTimerRef.current = window.setTimeout(() => {
+      setGlobalToast((cur) => (cur?.id === id ? null : cur))
+      toastTimerRef.current = null
+    }, 4200)
   }
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+    }
+  }, [])
 
   const navigate = (next: NavTab) => {
     setTab(next)
@@ -855,140 +920,17 @@ const AppShell: React.FC<{
                 )}
               </button>
 
-              {bellOpen && (
-                <div className="fixed sm:absolute right-3 sm:right-0 top-[60px] sm:top-10 w-[calc(100vw-24px)] sm:w-[340px] aurora-overlay rounded-2xl overflow-hidden z-50 shadow-2xl shadow-black/80 ring-1 ring-white/10">
-                  <div className="px-3.5 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Bell className="h-3.5 w-3.5 text-sky-400" />
-                      <span className="text-xs font-semibold text-[var(--text-primary)]">
-                        {L('Notifications', 'Notifikasi')}
-                      </span>
-                      {activeAlerts > 0 && (
-                        <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-rose-500/20 text-rose-300">
-                          {activeAlerts}
-                        </span>
-                      )}
-                      {(overview?.maintenance?.length ?? 0) > 0 && (
-                        <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-amber-500/18 text-amber-300 border border-amber-500/30">
-                          {L('SILENCED', 'SENYAP')}
-                        </span>
-                      )}
-                    </div>
-                    {(overview?.alerts?.some((a) => a.status === 'resolved') ?? false) && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            const res = await api.clearResolvedAlerts()
-                            notify(res.message || L(`Cleared ${res.cleared} resolved alert(s).`, `${res.cleared} peringatan teratasi dibersihkan.`))
-                            await fetchOverview()
-                          } catch (err) {
-                            notify(err instanceof Error ? err.message : 'Error')
-                          }
-                        }}
-                        className="text-[10.5px] font-mono text-[var(--text-muted)] hover:text-sky-400 cursor-pointer"
-                      >
-                        {L('Clear resolved', 'Hapus teratasi')}
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="max-h-72 overflow-y-auto divide-y divide-[var(--border-subtle)]">
-                    {!overview?.alerts?.length ? (
-                      <div className="py-8 px-4 text-center text-xs font-mono text-[var(--text-muted)]">
-                        {L('All clear — no recent alerts.', 'Semua aman — belum ada peringatan.')}
-                      </div>
-                    ) : (
-                      overview.alerts.slice(0, 8).map((a) => (
-                        <div key={a.id} className="px-3.5 py-2.5 flex items-start justify-between gap-2.5 hover-row">
-                          <div className="flex items-start gap-2 min-w-0">
-                            <span
-                              className={`h-2 w-2 rounded-full shrink-0 mt-1.5 ${
-                                a.status === 'resolved'
-                                  ? 'bg-sky-400/50'
-                                  : a.severity === 'critical'
-                                  ? 'bg-rose-500'
-                                  : 'bg-amber-400'
-                              }`}
-                            />
-                            <div className="min-w-0">
-                              <div className="text-xs font-medium text-[var(--text-primary)] leading-snug break-words">
-                                {a.title}
-                              </div>
-                              {a.detail && (
-                                <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
-                                  {masked
-                                    ? a.detail.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '•••.•••.•••.•••')
-                                    : a.detail}
-                                </div>
-                              )}
-                              <div className="text-[10.5px] font-mono text-[var(--text-muted)] mt-0.5">
-                                {a.node_id || a.source} · {fmtRelative(a.updated_ts || a.ts)} ·{' '}
-                                <span
-                                  className={
-                                    a.status === 'active'
-                                      ? 'text-rose-400'
-                                      : a.status === 'acknowledged'
-                                      ? 'text-amber-300'
-                                      : 'text-sky-400'
-                                  }
-                                >
-                                  {a.status === 'active'
-                                    ? L('active', 'aktif')
-                                    : a.status === 'acknowledged'
-                                    ? L('acknowledged', 'ditandai')
-                                    : L('resolved', 'teratasi')}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                          {a.status === 'active' && (
-                            <button
-                              type="button"
-                              title={L('Acknowledge alert (mark as seen)', 'Tandai peringatan sudah dibaca')}
-                              onClick={async () => {
-                                try {
-                                  const res = await api.ackAlert(a.id)
-                                  notify(res.message || L('Alert acknowledged.', 'Peringatan ditandai sudah dibaca.'))
-                                  await fetchOverview()
-                                } catch (err) {
-                                  notify(err instanceof Error ? err.message : 'Error')
-                                }
-                              }}
-                              className="px-2 py-1 rounded-lg text-[10px] font-mono bg-sky-500/12 border border-sky-400/30 text-sky-300 hover:bg-sky-500/20 shrink-0 cursor-pointer"
-                            >
-                              {L('Ack', 'Tandai')}
-                            </button>
-                          )}
-                        </div>
-                      ))
-                    )}
-                  </div>
-
-                  <div className="px-3.5 py-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] font-mono">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBellOpen(false)
-                        navigate('security')
-                      }}
-                      className="text-sky-400 hover:text-sky-300 cursor-pointer"
-                    >
-                      {L('All Alerts & Audit →', 'Semua Alert & Audit →')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBellOpen(false)
-                        navigate('settings')
-                      }}
-                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                    >
-                      {L('Alert Rules', 'Atur Alert')}
-                    </button>
-                  </div>
-                </div>
-              )}
+              <NotificationCenter
+                open={bellOpen}
+                alerts={overview?.alerts ?? []}
+                activeCount={activeAlerts}
+                maintenanceCount={overview?.maintenance?.length ?? 0}
+                onClose={() => setBellOpen(false)}
+                onNavigate={navigate}
+                onOpenNode={openNodeModule}
+                onUpdated={fetchOverview}
+                onNotify={notify}
+              />
             </div>
 
             <button
@@ -1244,29 +1186,75 @@ const AppShell: React.FC<{
         </div>
       </nav>
 
-      {/* Floating Viewport Toast (always visible even when scrolled down on mobile/desktop) */}
-      {globalToast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-[76px] lg:bottom-6 left-1/2 -translate-x-1/2 z-50 w-[calc(100vw-24px)] max-w-md pointer-events-auto"
-        >
-          <div className="aurora-overlay rounded-xl px-3.5 py-2.5 border border-sky-400/35 shadow-2xl shadow-black/75 flex items-center justify-between gap-3 text-xs font-mono text-sky-200">
-            <span className="flex items-center gap-2 min-w-0">
-              <span className="h-2 w-2 rounded-full bg-sky-400 shrink-0" />
-              <span className="leading-snug break-words">{globalToast}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setGlobalToast('')}
-              aria-label={L('Dismiss notification', 'Tutup notifikasi')}
-              className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0 cursor-pointer"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+      {/* Semantic Floating Toast (top-right on desktop, above bottom dock on mobile) */}
+      {globalToast && (() => {
+        const tone = globalToast.tone
+        const Icon =
+          tone === 'error'
+            ? AlertCircle
+            : tone === 'warning'
+            ? AlertTriangle
+            : tone === 'success'
+            ? CheckCircle2
+            : Info
+        const toneStyles =
+          tone === 'error'
+            ? {
+                border: 'border-rose-500/40',
+                iconWrap: 'bg-rose-500/15 text-rose-400',
+                bar: 'bg-rose-500/80',
+              }
+            : tone === 'warning'
+            ? {
+                border: 'border-amber-500/40',
+                iconWrap: 'bg-amber-500/15 text-amber-400',
+                bar: 'bg-amber-400/80',
+              }
+            : tone === 'success'
+            ? {
+                border: 'border-emerald-500/35',
+                iconWrap: 'bg-emerald-500/15 text-emerald-400',
+                bar: 'bg-emerald-400/80',
+              }
+            : {
+                border: 'border-sky-400/35',
+                iconWrap: 'bg-sky-500/15 text-sky-400',
+                bar: 'bg-sky-400/80',
+              }
+        return (
+          <div
+            key={globalToast.id}
+            role={tone === 'error' ? 'alert' : 'status'}
+            aria-live={tone === 'error' ? 'assertive' : 'polite'}
+            className="toast-enter fixed bottom-[76px] lg:bottom-auto lg:top-[68px] inset-x-3 lg:inset-x-auto lg:right-5 mx-auto lg:mx-0 max-w-md lg:w-[360px] z-50 pointer-events-auto"
+          >
+            <div className={`aurora-overlay rounded-2xl overflow-hidden border ${toneStyles.border} shadow-2xl shadow-black/60`}>
+              <div className="px-3.5 py-2.5 flex items-center gap-2.5">
+                <div className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 ${toneStyles.iconWrap}`}>
+                  <Icon className="h-4 w-4" />
+                </div>
+                <span className="flex-1 min-w-0 text-[12.5px] font-medium text-[var(--text-primary)] leading-snug break-words">
+                  {globalToast.msg}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+                    setGlobalToast(null)
+                  }}
+                  aria-label={L('Dismiss notification', 'Tutup notifikasi')}
+                  className="h-6 w-6 rounded-md ghost-pill flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="h-[2px] w-full bg-slate-500/10">
+                <div className={`h-full w-full toast-progress ${toneStyles.bar}`} />
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
 
       {cmdOpen && (
         <Suspense fallback={null}>

@@ -399,6 +399,52 @@ html.light .hover-row:hover {
   background-color: rgba(15, 23, 42, 0.04);
 }
 
+/* Lightweight GPU-only entrance animations for Notification Center & Floating Toast */
+@keyframes notifEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes toastEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes toastProgress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+.notif-enter {
+  animation: notifEnter 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.toast-enter {
+  animation: toastEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.toast-progress {
+  transform-origin: left center;
+  animation: toastProgress 4200ms linear forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .notif-enter,
+  .toast-enter {
+    animation: none;
+  }
+}
+
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
