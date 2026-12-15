@@ -59,3 +59,23 @@ func TestDiscoverCustomSystemdUnits(t *testing.T) {
 		t.Fatalf("after delete mismatch:\n got: %v\nwant: %v", got2, want2)
 	}
 }
+
+func TestSummarizeJournalVacuum(t *testing.T) {
+	rawZero := `Vacuuming done, freed 0B of archived journals from /run/log/journal.
+Vacuuming done, freed 0B of archived journals from /var/log/journal.
+Vacuuming done, freed 0B of archived journals from /var/log/journal/00000000000000000000000000000000.`
+	usage := "Archived and active journals take up 198M in the file system."
+	got := summarizeJournalVacuum(rawZero, usage)
+	want := "Already under 200M limit (current size: 198M, freed 0B)"
+	if got != want {
+		t.Fatalf("zero freed mismatch:\n got: %q\nwant: %q", got, want)
+	}
+
+	rawFreed := `Vacuuming done, freed 12.0M of archived journals from /run/log/journal.
+Vacuuming done, freed 30.5M of archived journals from /var/log/journal/00000000000000000000000000000000.`
+	got2 := summarizeJournalVacuum(rawFreed, "Archived and active journals take up 184.0M in the file system.")
+	want2 := "Freed 42.5M of archived journals (current size: 184.0M)"
+	if got2 != want2 {
+		t.Fatalf("positive freed mismatch:\n got: %q\nwant: %q", got2, want2)
+	}
+}

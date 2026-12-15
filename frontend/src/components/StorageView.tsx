@@ -137,13 +137,41 @@ export const StorageView: React.FC<StorageViewProps> = ({
     [singleSeries]
   )
 
+  useEffect(() => {
+    setVacuumMsg('')
+  }, [activeNode?.id])
+
   const runVacuum = async () => {
     if (!activeNode) return
     setVacuuming(true)
     setVacuumMsg('')
     try {
       const res = await api.journalVacuum(activeNode.id)
-      setVacuumMsg(res.output || L('Journal logs vacuumed to 200M.', 'Journal dibersihkan ke batas 200M.'))
+      const raw = (res.output || '').trim()
+      if (/^demo:/i.test(raw)) {
+        setVacuumMsg(raw)
+      } else {
+        const freedMatch = raw.match(/freed\s+([0-9]+(?:\.[0-9]+)?\s*[KMGT]?B?)/i)
+        const sizeMatch = raw.match(/current size:\s*([0-9]+(?:\.[0-9]+)?\s*[KMGT]?B?)/i)
+        const freed = freedMatch ? freedMatch[1].replace(/\s+/g, '') : ''
+        const size = sizeMatch ? sizeMatch[1].replace(/\s+/g, '') : ''
+        const isZero = !freed || /^0(?:\.0+)?B?$/i.test(freed)
+        setVacuumMsg(
+          isZero
+            ? size
+              ? L(
+                  `Logs already under 200 MB limit (current ${size}).`,
+                  `Log sudah rapi di bawah batas 200 MB (saat ini ${size}).`
+                )
+              : L('Logs already under 200 MB limit.', 'Log sudah rapi di bawah batas 200 MB.')
+            : size
+            ? L(
+                `Freed ${freed} of old logs (current ${size}).`,
+                `Log dibersihkan (bebas ${freed} · sisa ${size}).`
+              )
+            : L(`Freed ${freed} of archived logs.`, `Log berhasil dibersihkan (bebas ${freed}).`)
+        )
+      }
       loadDisk(activeNode.id)
     } catch (err) {
       setVacuumMsg(err instanceof Error ? err.message : L('Journal vacuum failed', 'Gagal membersihkan journal'))

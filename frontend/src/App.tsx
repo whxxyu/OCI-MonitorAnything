@@ -121,7 +121,7 @@ function inferToastTone(msg: string): ToastTone {
   if (/(simulat|disimulasikan|peringatan|warning|senyap|silenced|demo mode|mode demo)/.test(m)) {
     return 'warning'
   }
-  if (/(berhasil|success|saved|disimpan|tersalin|copied|connected|terhubung|cleared|dibersihkan|terkirim|sent|diaktifkan|enabled|dihapus|deleted|ditandai|acknowledged|diperbarui|updated|synced|selesai|marked)/.test(m)) {
+  if (/(berhasil|success|saved|disimpan|tersalin|copied|connected|terhubung|cleared|dibersihkan|terkirim|sent|diaktifkan|enabled|dihapus|deleted|ditandai|acknowledged|diperbarui|updated|synced|selesai|marked|sudah rapi|already under|freed|bebas|reloaded|dimuat ulang)/.test(m)) {
     return 'success'
   }
   return 'info'
@@ -1233,7 +1233,7 @@ const AppShell: React.FC<{
                 <div className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 ${toneStyles.iconWrap}`}>
                   <Icon className="h-4 w-4" />
                 </div>
-                <span className="flex-1 min-w-0 text-[12.5px] font-medium text-[var(--text-primary)] leading-snug break-words">
+                <span className="flex-1 min-w-0 text-[12.5px] font-medium text-[var(--text-primary)] leading-snug break-words line-clamp-3">
                   {globalToast.msg}
                 </span>
                 <button

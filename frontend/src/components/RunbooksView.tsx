@@ -48,6 +48,36 @@ const CORE_DAEMONS = [
   'docker.service',
 ]
 
+function formatVacuumSummary(nodeId: string, raw: string, L: (en: string, id: string) => string): string {
+  const s = (raw || '').trim()
+  if (/^demo:/i.test(s)) return s
+  const freedMatch = s.match(/freed\s+([0-9]+(?:\.[0-9]+)?\s*[KMGT]?B?)/i)
+  const sizeMatch = s.match(/current size:\s*([0-9]+(?:\.[0-9]+)?\s*[KMGT]?B?)/i)
+  const freed = freedMatch ? freedMatch[1].replace(/\s+/g, '') : ''
+  const size = sizeMatch ? sizeMatch[1].replace(/\s+/g, '') : ''
+  const isZero = !freed || /^0(?:\.0+)?B?$/i.test(freed)
+  if (isZero) {
+    return size
+      ? L(
+          `${nodeId}: logs already under 200 MB (current ${size}).`,
+          `Log ${nodeId} sudah rapi di bawah 200 MB (saat ini ${size}).`
+        )
+      : L(
+          `${nodeId}: logs already under 200 MB limit.`,
+          `Log ${nodeId} sudah rapi di bawah batas 200 MB.`
+        )
+  }
+  return size
+    ? L(
+        `${nodeId}: freed ${freed} of old logs (current ${size}).`,
+        `Log ${nodeId} dibersihkan (bebas ${freed} · sisa ${size}).`
+      )
+    : L(
+        `${nodeId}: freed ${freed} of archived logs.`,
+        `Log ${nodeId} berhasil dibersihkan (bebas ${freed}).`
+      )
+}
+
 export const RunbooksView: React.FC<RunbooksViewProps> = ({
   nodes,
   botUsername = '',
@@ -325,7 +355,7 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
                     onClick={() =>
                       runOp(k, 'journal-vacuum', n.id, async () => {
                         const res = await api.journalVacuum(n.id)
-                        return res.output || L('Journal logs vacuumed to 200 MB.', 'Arsip log berhasil dibersihkan ke batas 200 MB.')
+                        return formatVacuumSummary(n.id, res.output || '', L)
                       })
                     }
                     className="py-2 px-3 rounded-xl text-xs font-mono font-semibold aurora-elevated hover:border-amber-500/45 text-[var(--text-primary)] disabled:opacity-50 inline-flex items-center justify-center gap-1.5 min-w-0 cursor-pointer"

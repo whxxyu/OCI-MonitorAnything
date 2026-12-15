@@ -1180,13 +1180,90 @@ func (c *Collector) NginxTestAndReload(ctx context.Context) protocol.RPCRunbookR
 	}
 }
 
+var (
+	journalFreedRe = regexp.MustCompile(`(?i)freed\s+([0-9]+(?:\.[0-9]+)?)\s*([KMGT]?B?)`)
+	journalUsageRe = regexp.MustCompile(`(?i)take up\s+([0-9]+(?:\.[0-9]+)?\s*[KMGT]?B?)`)
+)
+
+func parseByteUnit(numStr, unit string) float64 {
+	v, err := strconv.ParseFloat(numStr, 64)
+	if err != nil || v <= 0 {
+		return 0
+	}
+	switch strings.ToUpper(strings.TrimSpace(unit)) {
+	case "K", "KB":
+		return v * 1024
+	case "M", "MB":
+		return v * 1024 * 1024
+	case "G", "GB":
+		return v * 1024 * 1024 * 1024
+	case "T", "TB":
+		return v * 1024 * 1024 * 1024 * 1024
+	default:
+		return v
+	}
+}
+
+func fmtShortBytes(b float64) string {
+	switch {
+	case b >= 1024*1024*1024:
+		return fmt.Sprintf("%.1fG", b/(1024*1024*1024))
+	case b >= 1024*1024:
+		return fmt.Sprintf("%.1fM", b/(1024*1024))
+	case b >= 1024:
+		return fmt.Sprintf("%.1fK", b/1024)
+	default:
+		return fmt.Sprintf("%.0fB", b)
+	}
+}
+
+func summarizeJournalVacuum(vacuumOut, diskUsageOut string) string {
+	var totalFreed float64
+	for _, m := range journalFreedRe.FindAllStringSubmatch(vacuumOut, -1) {
+		if len(m) >= 3 {
+			totalFreed += parseByteUnit(m[1], m[2])
+		}
+	}
+	curSize := ""
+	if m := journalUsageRe.FindStringSubmatch(diskUsageOut); len(m) >= 2 {
+		curSize = strings.ReplaceAll(strings.TrimSpace(m[1]), " ", "")
+	}
+	if totalFreed > 0 {
+		if curSize != "" {
+			return fmt.Sprintf("Freed %s of archived journals (current size: %s)", fmtShortBytes(totalFreed), curSize)
+		}
+		return fmt.Sprintf("Freed %s of archived journals", fmtShortBytes(totalFreed))
+	}
+	if curSize != "" {
+		return fmt.Sprintf("Already under 200M limit (current size: %s, freed 0B)", curSize)
+	}
+	return "Already under 200M limit (freed 0B)"
+}
+
 func (c *Collector) JournalVacuum(ctx context.Context) protocol.RPCRunbookResponse {
+	// Rotate active journal first (best-effort) so oversized active files can be archived and trimmed.
+	rctx, rcancel := context.WithTimeout(ctx, 5*time.Second)
+	_ = exec.CommandContext(rctx, "journalctl", "--rotate").Run()
+	rcancel()
+
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(cctx, "journalctl", "--vacuum-size=200M").CombinedOutput()
+	raw := strings.TrimSpace(string(out))
+	if err != nil {
+		return protocol.RPCRunbookResponse{
+			OK:     false,
+			Action: "journal_vacuum",
+			Output: raw,
+		}
+	}
+	uctx, ucancel := context.WithTimeout(ctx, 5*time.Second)
+	usageOut, _ := exec.CommandContext(uctx, "journalctl", "--disk-usage").CombinedOutput()
+	ucancel()
+
 	return protocol.RPCRunbookResponse{
-		OK:     err == nil,
+		OK:     true,
 		Action: "journal_vacuum",
-		Output: strings.TrimSpace(string(out)),
+		Output: summarizeJournalVacuum(raw, string(usageOut)),
 	}
 }
