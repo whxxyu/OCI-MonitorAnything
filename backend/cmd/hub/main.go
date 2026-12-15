@@ -773,7 +773,10 @@ func (h *Hub) handleConfig(w http.ResponseWriter, r *http.Request) {
 		Version:            hubVersion(),
 		Commit:             hubCommit(),
 		LatestVersion:      upd.LatestVersion,
+		LatestCommit:       upd.LatestCommit,
 		UpdateAvailable:    upd.UpdateAvailable,
+		UpdateKind:         upd.UpdateKind,
+		PatchCommits:       upd.PatchCommits,
 		ReleaseURL:         upd.ReleaseURL,
 	})
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -87,6 +88,104 @@ func TestIsNewerSemver(t *testing.T) {
 		if got := isNewerSemver(tc.latest, tc.cur); got != tc.want {
 			t.Errorf("isNewerSemver(%q, %q) = %v, want %v", tc.latest, tc.cur, got, tc.want)
 		}
+	}
+}
+
+func TestRefreshUpdateInfoVersionAndPatch(t *testing.T) {
+	origBase := githubRepoAPIBase
+	origVer := version
+	origCommit := commit
+	t.Cleanup(func() {
+		githubRepoAPIBase = origBase
+		version = origVer
+		commit = origCommit
+	})
+
+	var (
+		mockTag      string
+		mockTagSHA   string
+		mockCompCode int
+		mockCompBody string
+		compareCalls int
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/releases/latest":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"tag_name": mockTag,
+				"html_url": "https://github.com/whxxyu/OCI-MonitorAnything/releases/tag/" + mockTag,
+			})
+		case strings.HasPrefix(r.URL.Path, "/commits/"):
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = w.Write([]byte(mockTagSHA + "\n"))
+		case strings.HasPrefix(r.URL.Path, "/compare/"):
+			compareCalls++
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(mockCompCode)
+			_, _ = w.Write([]byte(mockCompBody))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	githubRepoAPIBase = srv.URL
+
+	// 1. Newer semver version -> update_kind="version", never calls /compare
+	version, commit = "1.1.0", "841c642"
+	mockTag, mockTagSHA = "v1.2.0", "fffffff111111111111111111111111111111111"
+	compareCalls = 0
+	h := newTestHub(t, false)
+	info := h.refreshUpdateInfo(context.Background(), true)
+	if !info.UpdateAvailable || info.UpdateKind != "version" || info.LatestVersion != "1.2.0" || compareCalls != 0 {
+		t.Fatalf("case 1 (newer version) mismatch: %+v compareCalls=%d", info, compareCalls)
+	}
+
+	// 2. Same version, same commit -> up to date, never calls /compare
+	version, commit = "1.1.0", "c2a941e"
+	mockTag, mockTagSHA = "v1.1.0", "c2a941e999999999999999999999999999999999"
+	compareCalls = 0
+	info = h.refreshUpdateInfo(context.Background(), true)
+	if info.UpdateAvailable || info.UpdateKind != "" || info.LatestCommit != "c2a941e" || compareCalls != 0 {
+		t.Fatalf("case 2 (same commit) mismatch: %+v compareCalls=%d", info, compareCalls)
+	}
+
+	// 3. Same version, release tag ahead by 8 commits -> update_kind="patch"
+	version, commit = "1.1.0", "841c642"
+	mockTag, mockTagSHA = "v1.1.0", "c2a941e999999999999999999999999999999999"
+	mockCompCode = http.StatusOK
+	mockCompBody = `{"url":"x","base_commit":{"sha":"841c642"},"status":"ahead","ahead_by":8,"behind_by":0,"files":[{"patch":"huge"}]}`
+	compareCalls = 0
+	info = h.refreshUpdateInfo(context.Background(), true)
+	if !info.UpdateAvailable || info.UpdateKind != "patch" || info.LatestCommit != "c2a941e" || info.PatchCommits != 8 || compareCalls != 1 {
+		t.Fatalf("case 3 (patch ahead) mismatch: %+v compareCalls=%d", info, compareCalls)
+	}
+
+	// 4. Same version, local build is ahead of release tag (status="behind") -> NO false alert
+	version, commit = "1.1.0", "c2a941e"
+	mockTag, mockTagSHA = "v1.1.0", "841c642000000000000000000000000000000000"
+	mockCompCode = http.StatusOK
+	mockCompBody = `{"status":"behind","ahead_by":0,"behind_by":8}`
+	info = h.refreshUpdateInfo(context.Background(), true)
+	if info.UpdateAvailable || info.UpdateKind != "" {
+		t.Fatalf("case 4 (local ahead) must not report update: %+v", info)
+	}
+
+	// 5. Same version, empty build commit (manual source build) -> NO false alert, no compare
+	version, commit = "1.1.0", ""
+	compareCalls = 0
+	info = h.refreshUpdateInfo(context.Background(), true)
+	if info.UpdateAvailable || info.UpdateKind != "" || compareCalls != 0 {
+		t.Fatalf("case 5 (empty commit) must not report update: %+v compareCalls=%d", info, compareCalls)
+	}
+
+	// 6. Same version, unknown local fork commit (compare 404) -> fail-closed, NO false alert
+	version, commit = "1.1.0", "deadbee"
+	mockCompCode = http.StatusNotFound
+	mockCompBody = `{"message":"Not Found"}`
+	info = h.refreshUpdateInfo(context.Background(), true)
+	if info.UpdateAvailable || info.UpdateKind != "" {
+		t.Fatalf("case 6 (404 fork commit) must not report update: %+v", info)
 	}
 }
 

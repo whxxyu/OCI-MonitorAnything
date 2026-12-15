@@ -130,7 +130,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [updateState, setUpdateState] = useState<{
     latest?: string
+    latestCommit?: string
     available?: boolean
+    kind?: 'version' | 'patch' | ''
+    patchCommits?: number
     releaseUrl?: string
     disabled?: boolean
   }>({})
@@ -193,7 +196,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (appConfig) {
       setUpdateState({
         latest: appConfig.latest_version,
+        latestCommit: appConfig.latest_commit,
         available: appConfig.update_available,
+        kind: appConfig.update_kind,
+        patchCommits: appConfig.patch_commits,
         releaseUrl: appConfig.release_url,
       })
     }
@@ -419,17 +425,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       const res = await api.systemUpdate(true)
       setUpdateState({
         latest: res.latest_version,
+        latestCommit: res.latest_commit,
         available: res.update_available,
+        kind: res.update_kind,
+        patchCommits: res.patch_commits,
         releaseUrl: res.release_url,
         disabled: res.check_disabled,
       })
       await onRefreshConfig()
       if (res.check_disabled) {
         onNotify(L('Update check is disabled in demo/offline mode.', 'Pemeriksaan pembaruan dinonaktifkan pada mode demo/offline.'))
+      } else if (res.update_available && res.update_kind === 'patch' && res.latest_version) {
+        const meta = [
+          res.latest_commit,
+          res.patch_commits ? L(`+${res.patch_commits} commits`, `+${res.patch_commits} perbaikan`) : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+        onNotify(
+          L(
+            `Patch update for v${res.latest_version}${meta ? ` (${meta})` : ''} is available!`,
+            `Pembaruan patch v${res.latest_version}${meta ? ` (${meta})` : ''} tersedia!`
+          )
+        )
       } else if (res.update_available && res.latest_version) {
         onNotify(L(`New version v${res.latest_version} is available!`, `Versi baru v${res.latest_version} tersedia!`))
       } else {
-        onNotify(L(`You are running the latest version (v${res.current_version}).`, `Anda sudah menggunakan versi terbaru (v${res.current_version}).`))
+        const curLabel = `v${res.current_version}${res.commit ? ` (${res.commit})` : ''}`
+        onNotify(L(`You are running the latest build (${curLabel}).`, `Anda sudah menggunakan versi terbaru (${curLabel}).`))
       }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : L('Update check failed', 'Gagal memeriksa pembaruan'))
@@ -1163,11 +1186,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {/* Version & Update Check */}
           <div className="aurora-elevated rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-0.5">
-              <div className="flex items-center gap-2 font-mono text-xs">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
                 <span className="font-semibold text-[var(--text-primary)]">{versionLabel}</span>
                 {updateState.available && updateState.latest ? (
                   <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/35 text-sky-300 text-[10px]">
-                    {L(`Update v${updateState.latest}`, `Tersedia v${updateState.latest}`)}
+                    {updateState.kind === 'patch'
+                      ? `Patch ${updateState.latestCommit || ''}${updateState.patchCommits ? ` (+${updateState.patchCommits})` : ''}`
+                      : L(`Update v${updateState.latest}`, `Tersedia v${updateState.latest}`)}
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-[10.5px] text-sky-400">
@@ -1176,7 +1201,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 )}
               </div>
               <div className="text-[11px] text-[var(--text-muted)]">
-                {L('Checks GitHub Releases every 12h (disabled in demo/offline mode)', 'Cek GitHub Releases tiap 12 jam (nonaktif di mode demo/offline)')}
+                {L(
+                  'Checks GitHub Releases & same-version commit patches every 12h (disabled in demo/offline mode)',
+                  'Cek GitHub Releases & patch commit tiap 12 jam (nonaktif di mode demo/offline)'
+                )}
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -1186,7 +1214,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onClick={onOpenUpgrade}
                   className="px-3 py-1.5 rounded-lg text-xs font-mono bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <Sparkles className="h-3.5 w-3.5" /> {L('Upgrade', 'Perbarui')}
+                  <Sparkles className="h-3.5 w-3.5" />{' '}
+                  {updateState.kind === 'patch' ? L('Update Patch', 'Perbarui Patch') : L('Upgrade', 'Perbarui')}
                 </button>
               )}
               <button

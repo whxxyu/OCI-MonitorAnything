@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -22,14 +23,19 @@ import (
 )
 
 const (
-	githubLatestReleaseAPI = "https://api.github.com/repos/whxxyu/OCI-MonitorAnything/releases/latest"
-	githubReleasesPageURL  = "https://github.com/whxxyu/OCI-MonitorAnything/releases"
-	updateCheckTTL         = 12 * time.Hour
+	githubReleasesPageURL = "https://github.com/whxxyu/OCI-MonitorAnything/releases"
+	updateCheckTTL        = 12 * time.Hour
 )
+
+// githubRepoAPIBase is a package var so unit tests can inject a local httptest server.
+var githubRepoAPIBase = "https://api.github.com/repos/whxxyu/OCI-MonitorAnything"
 
 type updateInfo struct {
 	LatestVersion   string
+	LatestCommit    string
 	UpdateAvailable bool
+	UpdateKind      string // "version" | "patch"
+	PatchCommits    int
 	ReleaseURL      string
 	CheckedAt       time.Time
 }
@@ -72,8 +78,9 @@ func resolveTimezone(tzName string) (string, *time.Location, error) {
 	return tzName, loc, nil
 }
 
-// isNewerSemver compares major.minor.patch versions (ignoring leading 'v' and pre-release suffixes).
-func isNewerSemver(latest, current string) bool {
+// compareSemver compares major.minor.patch versions (ignoring leading 'v' and pre-release suffixes).
+// Returns +1 if a > b, -1 if a < b, 0 if equal, and ok=false when either string is not valid semver.
+func compareSemver(a, b string) (int, bool) {
 	parse := func(v string) ([3]int, bool) {
 		v = strings.TrimPrefix(strings.TrimSpace(v), "v")
 		if idx := strings.IndexAny(v, "-+"); idx >= 0 {
@@ -93,20 +100,138 @@ func isNewerSemver(latest, current string) bool {
 		}
 		return out, true
 	}
-	lv, okL := parse(latest)
-	cv, okC := parse(current)
-	if !okL || !okC {
-		return false
+	av, okA := parse(a)
+	bv, okB := parse(b)
+	if !okA || !okB {
+		return 0, false
 	}
 	for i := 0; i < 3; i++ {
-		if lv[i] > cv[i] {
-			return true
+		if av[i] > bv[i] {
+			return 1, true
 		}
-		if lv[i] < cv[i] {
+		if av[i] < bv[i] {
+			return -1, true
+		}
+	}
+	return 0, true
+}
+
+// isNewerSemver reports whether latest is strictly newer than current.
+func isNewerSemver(latest, current string) bool {
+	cmp, ok := compareSemver(latest, current)
+	return ok && cmp > 0
+}
+
+func isValidCommitHex(s string) bool {
+	s = strings.TrimSpace(s)
+	if len(s) < 7 || len(s) > 40 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
 			return false
 		}
 	}
-	return false
+	return true
+}
+
+func shortCommitSHA(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if !isValidCommitHex(s) {
+		return ""
+	}
+	if len(s) > 7 {
+		return s[:7]
+	}
+	return s
+}
+
+func parseCompareStatus(r io.Reader) (status string, aheadBy int, ok bool) {
+	dec := json.NewDecoder(r)
+	tok, err := dec.Token()
+	if err != nil {
+		return "", 0, false
+	}
+	delim, isDelim := tok.(json.Delim)
+	if !isDelim || delim != '{' {
+		return "", 0, false
+	}
+	var hasStatus, hasAhead bool
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			break
+		}
+		key, _ := keyTok.(string)
+		switch key {
+		case "status":
+			if err := dec.Decode(&status); err == nil {
+				hasStatus = true
+			}
+		case "ahead_by":
+			if err := dec.Decode(&aheadBy); err == nil {
+				hasAhead = true
+			}
+		default:
+			var discard json.RawMessage
+			if err := dec.Decode(&discard); err != nil {
+				return status, aheadBy, hasStatus && hasAhead
+			}
+		}
+		if hasStatus && hasAhead {
+			return status, aheadBy, true
+		}
+	}
+	return status, aheadBy, hasStatus && hasAhead
+}
+
+func fetchTagCommitSHA(ctx context.Context, client *http.Client, tagName string) string {
+	u := strings.TrimRight(githubRepoAPIBase, "/") + "/commits/" + url.PathEscape(tagName)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("Accept", "application/vnd.github.sha")
+	req.Header.Set("User-Agent", "OCI-MonitorAnything/"+hubVersion())
+	resp, err := client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+	}()
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 128))
+	if err != nil {
+		return ""
+	}
+	return shortCommitSHA(string(raw))
+}
+
+func fetchCompareAhead(ctx context.Context, client *http.Client, baseCommit, tagName string) (status string, aheadBy int, ok bool) {
+	u := strings.TrimRight(githubRepoAPIBase, "/") + "/compare/" + url.PathEscape(baseCommit) + "..." + url.PathEscape(tagName) + "?per_page=1"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return "", 0, false
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "OCI-MonitorAnything/"+hubVersion())
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", 0, false
+	}
+	defer func() {
+		_ = resp.Body.Close()
+	}()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return "", 0, false
+	}
+	return parseCompareStatus(io.LimitReader(resp.Body, 4<<20))
 }
 
 func (h *Hub) updateCheckDisabled() bool {
@@ -135,16 +260,19 @@ func (h *Hub) refreshUpdateInfo(ctx context.Context, force bool) updateInfo {
 		return cur
 	}
 
-	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, githubLatestReleaseAPI, nil)
+	client := &http.Client{Timeout: 6 * time.Second}
+
+	latestURL := strings.TrimRight(githubRepoAPIBase, "/") + "/releases/latest"
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, latestURL, nil)
 	if err != nil {
 		return cur
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "OCI-MonitorAnything/"+hubVersion())
 
-	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return cur
 	}
@@ -162,7 +290,8 @@ func (h *Hub) refreshUpdateInfo(ctx context.Context, force bool) updateInfo {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 32768)).Decode(&gh); err != nil {
 		return cur
 	}
-	latest := strings.TrimPrefix(strings.TrimSpace(gh.TagName), "v")
+	rawTag := strings.TrimSpace(gh.TagName)
+	latest := strings.TrimPrefix(rawTag, "v")
 	if latest == "" {
 		return cur
 	}
@@ -170,12 +299,33 @@ func (h *Hub) refreshUpdateInfo(ctx context.Context, force bool) updateInfo {
 	if relURL == "" {
 		relURL = githubReleasesPageURL
 	}
+
 	next := updateInfo{
-		LatestVersion:   latest,
-		UpdateAvailable: isNewerSemver(latest, hubVersion()),
-		ReleaseURL:      relURL,
-		CheckedAt:       time.Now(),
+		LatestVersion: latest,
+		ReleaseURL:    relURL,
+		CheckedAt:     time.Now(),
 	}
+
+	cmp, okCmp := compareSemver(latest, hubVersion())
+	if okCmp && cmp > 0 {
+		next.UpdateAvailable = true
+		next.UpdateKind = "version"
+	} else if okCmp && cmp == 0 {
+		curCommit := shortCommitSHA(hubCommit())
+		if curCommit != "" {
+			if tagSHA := fetchTagCommitSHA(reqCtx, client, rawTag); tagSHA != "" {
+				next.LatestCommit = tagSHA
+				if !strings.EqualFold(tagSHA, curCommit) {
+					if status, aheadBy, ok := fetchCompareAhead(reqCtx, client, curCommit, rawTag); ok && status == "ahead" && aheadBy > 0 {
+						next.UpdateAvailable = true
+						next.UpdateKind = "patch"
+						next.PatchCommits = aheadBy
+					}
+				}
+			}
+		}
+	}
+
 	h.updateMu.Lock()
 	h.updateInfo = next
 	h.updateMu.Unlock()
@@ -797,7 +947,10 @@ func (h *Hub) handleSystemUpdate(w http.ResponseWriter, r *http.Request, user st
 		"current_version":  hubVersion(),
 		"commit":           hubCommit(),
 		"latest_version":   info.LatestVersion,
+		"latest_commit":    info.LatestCommit,
 		"update_available": info.UpdateAvailable,
+		"update_kind":      info.UpdateKind,
+		"patch_commits":    info.PatchCommits,
 		"release_url":      info.ReleaseURL,
 		"check_disabled":   h.updateCheckDisabled(),
 	})

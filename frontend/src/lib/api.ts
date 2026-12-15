@@ -188,7 +188,10 @@ export const api = {
       current_version: string
       commit?: string
       latest_version?: string
+      latest_commit?: string
       update_available?: boolean
+      update_kind?: 'version' | 'patch' | ''
+      patch_commits?: number
       release_url?: string
       check_disabled?: boolean
     }>(`/api/system/update${refresh ? '?refresh=1' : ''}`),

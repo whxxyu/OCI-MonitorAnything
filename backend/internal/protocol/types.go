@@ -374,7 +374,10 @@ type AppConfigPublic struct {
 	Version            string `json:"version"`
 	Commit             string `json:"commit,omitempty"`
 	LatestVersion      string `json:"latest_version,omitempty"`
+	LatestCommit       string `json:"latest_commit,omitempty"`
 	UpdateAvailable    bool   `json:"update_available,omitempty"`
+	UpdateKind         string `json:"update_kind,omitempty"` // "version" | "patch"
+	PatchCommits       int    `json:"patch_commits,omitempty"`
 	ReleaseURL         string `json:"release_url,omitempty"`
 }
 

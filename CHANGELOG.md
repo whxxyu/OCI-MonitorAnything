@@ -8,27 +8,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 - **Live Interactive Network Topology & Redesigned Links List:**
   - Pure-network interactive SVG topology map (Hub, peer instances, Cloudflare Edge, and OCI Regional API) with live RX/TX, TCP sessions, public port counts, RTT pills, and node inspector bar.
+  - Lightweight 2-layer CSS traffic flow animation (`stroke-dashoffset` on an isolated wire-only SVG layer with `IntersectionObserver` + `visibilitychange` auto-pause and zero SMIL overhead).
   - Adaptive multi-scale layouts: dedicated symmetric **Dual-Region Hero Backbone** for 2-instance fleets, symmetric Y-branching for 3 instances, and a zero-crossing **Left-Trunk Tree Bus** on mobile for 4–10+ instances.
   - Redesigned **Links List** with a single origin Hub banner and compact per-peer RTT/throughput rows.
 - **Centralized Settings Hub & Self-Service Operations:**
   - Dedicated **Settings** module for panel branding, language (`EN`/`ID`), timezone, daily Telegram digest schedule, PBKDF2-SHA256 panel password override (with CLI `--reset-password` recovery), customizable RAM/Disk/TLS alert rules, hot SQLite database backup download (`.db`), JSON configuration export/import, and sanitized diagnostic bundle generator.
   - Guided **Onboarding Checklist** banner on Overview for quick first-run setup (OCI IAM, Telegram/Webhooks, Endpoints, 2FA, Web Push).
-  - Non-intrusive **GitHub Release Update Checker** with 1-click upgrade command dialog.
+  - Non-intrusive **GitHub Release & Patch Update Checker** with 1-click upgrade command dialog — detects both newer semver releases and same-version commit patches (`ahead`-only via GitHub Compare API, zero false positives for local/dev builds) with direct patch diff links.
 - **Installable PWA & Pure-Go VAPID Web Push:**
-  - Offline-ready Progressive Web App (`manifest.webmanifest`, service worker, adaptive SVG favicon/badge, dynamic alert count in document title).
-  - Native pure-Go RFC 8291 (`aes128gcm`) VAPID Web Push notifications delivered directly to mobile and desktop browsers with zero external dependencies.
+  - Offline-ready Progressive Web App (`manifest.webmanifest`, upgraded service worker, adaptive SVG favicon/badge, dynamic alert count in document title).
+  - Native pure-Go RFC 8291 (`aes128gcm`) VAPID Web Push notifications with unique per-alert push tags and click-to-open deep links (`/?tab=security`), delivered with zero external dependencies.
 - **Multi-Channel Alert Webhooks:**
   - Native integrations for **Discord**, **Slack**, **ntfy**, and **Generic JSON** webhooks with SSRF protection (blocking private/loopback/metadata targets), per-channel test button, and automatic incident/recovery delivery alongside Telegram & Web Push.
 - **Incident Timeline, 30-Day MTTR & Maintenance Silence Windows:**
   - Dedicated incident timeline with 30-day Mean Time To Recovery (MTTR) metrics and per-alert acknowledge/resolve history.
   - Timed **Maintenance Silence Windows** (global or per-server, 5m–7d) that suppress outbound Telegram, Webhook, and Web Push noise during planned server work while still recording audit history.
-- **SSH Login Watchdog & Lightweight GeoIP:**
-  - Real-time authenticated SSH login alerts with city/country/ASN GeoIP enrichment (`ip-api` cached + bounded in-memory LRU).
+- **Calm SSH Login Watchdog & Lightweight GeoIP:**
+  - Real-time authenticated SSH login notices (`info` severity) with city/country/ASN GeoIP enrichment (`ip-api` cached + bounded in-memory LRU) that keep Overview hero status and MTTR metrics calm while still alerting Telegram, Webhooks, and Web Push.
   - Strict post-auth `sshd` process parsing (`user@pts/N`, `user@notty`, `user@internal-sftp`) and Ubuntu 24.04 `procps-ng 4` blank-TTY `w -h` support so unauthenticated port-22 brute-force probes never trigger false alerts.
-  - 10-minute per-`(node, user, ip)` anti-burst cooldown and quiet logout card updates in Telegram.
-- **Log Viewer Pro, Topbar Notification Bell & HD Share Card:**
+  - 10-minute per-`(node, user, ip)` anti-burst cooldown, direct ack-to-resolve (`Mark Safe` / `✓ Tandai Aman`) synced live via SSE across devices, quiet logout card updates in Telegram, and Privacy Mode IP masking in alert details.
+- **Real-Time Custom Systemd & Docker Auto-Discovery:**
+  - Agents dynamically discover newly installed or removed custom `/etc/systemd/system/*.service` units in real time and clear the last removed Docker container cleanly (`ContainersSynced`), auto-resolving stale `docker_down:*` alerts.
+- **Upgraded Notification Center, Semantic Toasts, Log Viewer Pro & HD Share Card:**
+  - Filterable topbar **Notification Center** (`Active` / `All`) with bulk `Mark all read`, deep-link navigation, calm sky-blue styling for SSH info notices, and semantic auto-dismissing floating toasts with progress bar.
+  - Auto-reconnecting deleted server detection with inline stop/uninstall commands (`Stop` / `Uninstall` / `Docker`) inside both the online Delete Server modal and an automatic dismissible reconnect banner.
   - Upgraded **Services & Logs** viewer with live search, severity filtering, line wrap toggle, line numbers, 1-click copy, and `.log` download.
-  - Topbar **Notification Bell** dropdown with instant alert acknowledge and clear-resolved controls.
   - Client-side **HD PNG Share Card** (`1200×630`) generator with Privacy Mode support for sharing clean fleet snapshots.
 - **Multi-Instance Scaling (`1..10+` Servers) & Expanded Demo Mode:**
   - Fleet comparison charts in **Compute** and **Storage** now plot up to 12 servers simultaneously with a 10-color palette.
@@ -41,9 +45,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 - Atomic in-memory cleanup (`ForgetNode` + `peerHistory`/`interconnect.Peers` pruning) when deleting a server via `DELETE /api/nodes/{id}` so removed servers never linger as ghost peers or leave stale alert state.
+- Atomic transactional `DeleteProbe` cleanup so removing a monitored endpoint immediately clears associated alerts and updates all connected clients via SSE.
+- `journal-vacuum` now runs `journalctl --rotate` before `--vacuum-size=200M` and strips local machine-IDs from output summaries.
 - Fixed negative simulated disk usage and memory drop on demo nodes 4–10 (`BuildLiveSample` now derives live samples directly from each node's spec).
 - Fixed W3C SVG degenerate horizontal/vertical `<linearGradient>` rendering by enforcing `gradientUnits="userSpaceOnUse"`.
-- Auto-resolve stale `active` `ssh_login:*` SQLite rows on Hub restart baseline frame.
+- Auto-resolve stale `active` and `acknowledged` `ssh_login:*` SQLite rows on Hub restart baseline frame.
 
 ## [1.0.0] - 2026-12-14
 

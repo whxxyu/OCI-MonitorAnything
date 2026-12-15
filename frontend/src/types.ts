@@ -292,7 +292,10 @@ export interface AppConfigPublic {
   version: string;
   commit?: string;
   latest_version?: string;
+  latest_commit?: string;
   update_available?: boolean;
+  update_kind?: 'version' | 'patch' | '';
+  patch_commits?: number;
   release_url?: string;
 }
 

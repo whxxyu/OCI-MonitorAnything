@@ -588,6 +588,21 @@ const AppShell: React.FC<{
       : '—'
 
   const isDrawerRouteActive = !MOBILE_PRIMARY_TABS.includes(tab)
+  const isPatchUpdate = appConfig?.update_kind === 'patch'
+  const updateShortLabel = isPatchUpdate ? '↑ Patch' : `↑ v${appConfig?.latest_version || ''}`
+  const updateFullLabel = isPatchUpdate
+    ? `Patch v${appConfig?.latest_version || ''}${appConfig?.latest_commit ? ` · ${appConfig.latest_commit}` : ''}`
+    : L(`Update v${appConfig?.latest_version || ''}`, `Tersedia v${appConfig?.latest_version || ''}`)
+  const updateTooltip = isPatchUpdate
+    ? L(
+        `Patch available for v${appConfig?.latest_version || ''}${appConfig?.latest_commit ? ` (${appConfig.latest_commit}` : ''}${appConfig?.patch_commits ? `, +${appConfig.patch_commits} commits)` : appConfig?.latest_commit ? ')' : ''}`,
+        `Patch tersedia untuk v${appConfig?.latest_version || ''}${appConfig?.latest_commit ? ` (${appConfig.latest_commit}` : ''}${appConfig?.patch_commits ? `, +${appConfig.patch_commits} perbaikan)` : appConfig?.latest_commit ? ')' : ''}`
+      )
+    : L(`Update to v${appConfig?.latest_version || ''}`, `Perbarui ke v${appConfig?.latest_version || ''}`)
+  const updateNotesURL =
+    isPatchUpdate && appConfig?.commit && appConfig?.latest_commit
+      ? `https://github.com/whxxyu/OCI-MonitorAnything/compare/${appConfig.commit}...${appConfig.latest_commit}`
+      : appConfig?.release_url || 'https://github.com/whxxyu/OCI-MonitorAnything/releases'
 
   const renderBadge = (id: NavTab) => {
     if (id === 'security' && activeAlerts > 0) {
@@ -772,9 +787,9 @@ const AppShell: React.FC<{
                         type="button"
                         onClick={() => setUpgradeOpen(true)}
                         className="px-1.5 py-0.2 rounded bg-sky-500/20 border border-sky-400/35 text-sky-300 hover:bg-sky-500/30 text-[9.5px] cursor-pointer shrink-0"
-                        title={L(`Update to v${appConfig.latest_version}`, `Perbarui ke v${appConfig.latest_version}`)}
+                        title={updateTooltip}
                       >
-                        ↑ v{appConfig.latest_version}
+                        {updateShortLabel}
                       </button>
                     )}
                   </div>
@@ -875,8 +890,9 @@ const AppShell: React.FC<{
                           setUpgradeOpen(true)
                         }}
                         className="px-1.5 py-0.2 rounded bg-sky-500/20 border border-sky-400/35 text-sky-300 text-[9.5px] cursor-pointer"
+                        title={updateTooltip}
                       >
-                        ↑ v{appConfig.latest_version}
+                        {updateShortLabel}
                       </button>
                     )}
                     <span>·</span>
@@ -1181,9 +1197,10 @@ const AppShell: React.FC<{
                 type="button"
                 onClick={() => setUpgradeOpen(true)}
                 className="px-2 py-0.5 rounded bg-sky-500/18 border border-sky-400/35 text-sky-300 hover:bg-sky-500/28 text-[10px] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                title={updateTooltip}
               >
                 <Sparkles className="h-3 w-3" />
-                {L(`Update v${appConfig.latest_version}`, `Tersedia v${appConfig.latest_version}`)}
+                {updateFullLabel}
               </button>
             )}
             <span>·</span>
@@ -1386,7 +1403,7 @@ const AppShell: React.FC<{
           onClick={() => setUpgradeOpen(false)}
         >
           <div
-            className="aurora-overlay rounded-2xl w-full max-w-lg p-5 space-y-4"
+            className="aurora-overlay rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-2">
@@ -1396,13 +1413,32 @@ const AppShell: React.FC<{
                 </div>
                 <div>
                   <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                    {L(
-                      `Update Available: v${appConfig?.latest_version || ''}`,
-                      `Pembaruan Tersedia: v${appConfig?.latest_version || ''}`
-                    )}
+                    {isPatchUpdate
+                      ? L(
+                          `Patch Update Available: v${appConfig?.latest_version || ''}`,
+                          `Pembaruan Patch Tersedia: v${appConfig?.latest_version || ''}`
+                        )
+                      : L(
+                          `Update Available: v${appConfig?.latest_version || ''}`,
+                          `Pembaruan Tersedia: v${appConfig?.latest_version || ''}`
+                        )}
                   </h3>
                   <p className="text-[11px] font-mono text-[var(--text-muted)]">
-                    {L('Installed:', 'Terpasang:')} {appVersion}
+                    {isPatchUpdate && appConfig?.latest_commit ? (
+                      <>
+                        {L('Installed:', 'Terpasang:')} {appVersion} → {`v${appConfig.latest_version} (${appConfig.latest_commit})`}
+                        {appConfig.patch_commits
+                          ? L(
+                              ` · +${appConfig.patch_commits} ${appConfig.patch_commits === 1 ? 'commit' : 'commits'}`,
+                              ` · +${appConfig.patch_commits} perbaikan`
+                            )
+                          : ''}
+                      </>
+                    ) : (
+                      <>
+                        {L('Installed:', 'Terpasang:')} {appVersion}
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
@@ -1462,12 +1498,15 @@ const AppShell: React.FC<{
 
             <div className="flex items-center justify-between gap-2 pt-1">
               <a
-                href={appConfig?.release_url || 'https://github.com/whxxyu/OCI-MonitorAnything/releases'}
+                href={updateNotesURL}
                 target="_blank"
                 rel="noreferrer"
                 className="text-xs font-mono text-sky-400 hover:text-sky-300 inline-flex items-center gap-1"
               >
-                {L('View Release Notes', 'Lihat Catatan Rilis')} <ExternalLink className="h-3.5 w-3.5" />
+                {isPatchUpdate && appConfig?.commit && appConfig?.latest_commit
+                  ? L('View Patch Changes', 'Lihat Perubahan Patch')
+                  : L('View Release Notes', 'Lihat Catatan Rilis')}{' '}
+                <ExternalLink className="h-3.5 w-3.5" />
               </a>
               <button
                 type="button"
