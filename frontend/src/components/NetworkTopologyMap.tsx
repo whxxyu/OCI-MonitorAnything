@@ -104,6 +104,11 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
         return {
           id: p.node_id,
           label: p.node_id,
+          city,
+          rx: pn?.live?.metric ? fmtBitrate(pn.live.metric.net_rx_bps) : '—',
+          tx: pn?.live?.metric ? fmtBitrate(pn.live.metric.net_tx_bps) : '—',
+          tcp: pn?.live?.metric?.tcp_estab ?? 0,
+          ports: countNodePorts(pn),
           sub: `${city} · ${bitrate}`,
           shortSub: `${city} · ${bitrate}`,
           rttText: p.reachable ? `${p.rtt_ms.toFixed(1)} ms` : wsUp ? 'WSS' : 'Offline',
@@ -158,16 +163,18 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
     onSelectNode(peerId)
   }
 
-  // Desktop SVG geometry (horizontal 3-column graph; scales cleanly from 1 to 20+ instances)
+  // Desktop SVG geometry (horizontal 3-column graph; dedicated symmetric dual-hero for 2-instance fleets)
   const DW = 960
+  const isDualHero = targets.length === 1
   const dCompact = targets.length >= 4
   const dRowStep = targets.length > 6 ? 72 : 84
-  const dCardH = targets.length > 6 ? 54 : 62
-  const DH = Math.max(304, 92 + Math.max(2, targets.length) * dRowStep)
-  const dHubX = 436
+  const dCardH = isDualHero ? 108 : targets.length > 6 ? 54 : 62
+  const dRightHalfW = isDualHero ? 114 : 104
+  const DH = isDualHero ? 304 : Math.max(304, 92 + Math.max(2, targets.length) * dRowStep)
+  const dHubX = isDualHero ? 434 : 436
   const dHubY = DH / 2
   const dLeftX = 118
-  const dRightX = 836
+  const dRightX = isDualHero ? 830 : 836
   const dLeftSpread = Math.min(110, DH * 0.22)
   const dLeftY = [dHubY - dLeftSpread, dHubY + dLeftSpread]
   const dRightY = targets.map((_, idx) => {
@@ -177,17 +184,20 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
   })
 
   // Mobile SVG geometry:
-  // - 0..2 peer instances: centered / symmetric Y-branching vertical graph
-  // - 3+ peer instances (4-10+ server fleet): clean Left-Trunk Tree Bus (zero crossing wires)
+  // - 1 peer (2-instance fleet): symmetric Dual-Region Hero Backbone (matching 264x92 cards)
+  // - 2 peers (3-instance fleet): symmetric Y-branching vertical graph
+  // - 3+ peers (4-10+ server fleet): clean Left-Trunk Tree Bus (zero crossing wires)
   const MW = 360
   const mTopY = 44
   const mHubY = 194
   const mUseTreeBus = targets.length >= 3
-  const mBotY = 358
+  const mBotY = isDualHero ? 378 : 358
   const mTreeStartY = 278
   const mTreeStep = 66
   const MH = mUseTreeBus
     ? mTreeStartY + targets.length * mTreeStep + 14
+    : isDualHero
+    ? mBotY + 62
     : mBotY + 50
   const mLeftUpX = 92
   const mRightUpX = 268
@@ -202,7 +212,7 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
             <Radio className="h-3 w-3 shrink-0" />
             <span>
               {L('LIVE NETWORK TOPOLOGY', 'TOPOLOGI JARINGAN LANGSUNG')}
-              {nodes.length > 2 ? ` · ${nodes.length} ${L('INSTANCES', 'SERVER')}` : ''}
+              {nodes.length > 1 ? ` · ${nodes.length} ${L('INSTANCES', 'SERVER')}` : ''}
             </span>
           </span>
           <div className="flex items-center gap-3">
@@ -264,49 +274,55 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
               )
             })}
 
-            {/* Mobile Mode A (1..2 peer instances): Centered / Symmetric Y-Branching Graph */}
+            {/* Mobile Mode A (1..2 peer instances): Dual-Region Hero Backbone (1 peer) or Y-Branch (2 peers) */}
             {!mUseTreeBus &&
               targets.map((rt, idx) => {
-                const x = targets.length === 1 ? 180 : idx === 0 ? 92 : 268
-                const hx = targets.length === 1 ? 180 : idx === 0 ? 142 : 218
-                const d = vCurve(hx, mHubY + 46, x, mBotY - 31)
+                const x = isDualHero ? 180 : idx === 0 ? 92 : 268
+                const hx = isDualHero ? 180 : idx === 0 ? 142 : 218
+                const targetTopY = isDualHero ? mBotY - 46 : mBotY - 31
+                const d = vCurve(hx, mHubY + 46, x, targetTopY)
                 const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
                 const stroke = !rt.online ? '#f43f5e' : isSel ? '#38bdf8' : 'url(#m-wire-ok)'
                 const pillX = (hx + x) / 2
-                const pillY = (mHubY + 46 + mBotY - 31) / 2
+                const pillY = (mHubY + 46 + targetTopY) / 2
+                const pillLabel = isDualHero && rt.online ? `⇄ ${rt.rttText} · ${rt.mode}` : rt.rttText
+                const pillW = isDualHero ? 116 : 62
                 return (
                   <g key={`m-edge-y-${rt.id}`}>
+                    {isDualHero && rt.online && (
+                      <path d={d} fill="none" stroke="#38bdf8" strokeWidth="7" opacity="0.13" />
+                    )}
                     <path
                       d={d}
                       fill="none"
                       stroke={stroke}
-                      strokeWidth={isSel ? 2.5 : 1.8}
+                      strokeWidth={isDualHero ? 2.3 : isSel ? 2.5 : 1.8}
                       strokeDasharray={rt.online ? undefined : '5 4'}
-                      opacity={isSel ? 1 : 0.88}
+                      opacity={isSel || isDualHero ? 1 : 0.88}
                     />
-                    <circle cx={hx} cy={mHubY + 46} r="2.5" fill={rt.online ? '#38bdf8' : '#f43f5e'} />
-                    <circle cx={x} cy={mBotY - 31} r="2.5" fill={rt.online ? '#22d3ee' : '#f43f5e'} />
+                    <circle cx={hx} cy={mHubY + 46} r={isDualHero ? 3 : 2.5} fill={rt.online ? '#38bdf8' : '#f43f5e'} />
+                    <circle cx={x} cy={targetTopY} r={isDualHero ? 3 : 2.5} fill={rt.online ? '#22d3ee' : '#f43f5e'} />
                     <g transform={`translate(${pillX}, ${pillY})`}>
                       <rect
-                        x="-31"
-                        y="-10"
-                        width="62"
-                        height="20"
-                        rx="10"
+                        x={-pillW / 2}
+                        y="-11"
+                        width={pillW}
+                        height="22"
+                        rx="11"
                         fill="#09101d"
-                        stroke={rt.online ? 'rgba(34,211,238,0.45)' : 'rgba(244,63,94,0.5)'}
-                        strokeWidth="1"
+                        stroke={rt.online ? 'rgba(56,189,248,0.52)' : 'rgba(244,63,94,0.5)'}
+                        strokeWidth="1.1"
                       />
                       <text
                         x="0"
                         y="3.5"
                         textAnchor="middle"
-                        fill={rt.online ? '#67e8f9' : '#fda4af'}
+                        fill={rt.online ? '#7dd3fc' : '#fda4af'}
                         fontSize="9.5"
                         fontFamily="JetBrains Mono, monospace"
                         fontWeight="600"
                       >
-                        {rt.rttText}
+                        {pillLabel}
                       </text>
                     </g>
                   </g>
@@ -439,15 +455,52 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
               </text>
             </g>
 
-            {/* Mobile Mode A Peer Cards (1..2 peer instances) */}
+            {/* Mobile Mode A Peer Cards (1 peer: symmetric 264x92 Hero Card | 2 peers: 152x62 twin cards) */}
             {!mUseTreeBus &&
               targets.map((rt, idx) => {
-                const single = targets.length === 1
-                const x = single ? 180 : idx === 0 ? 92 : 268
-                const cardW = single ? 248 : 152
-                const halfW = cardW / 2
                 const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
-                const dotColor = rt.online ? '#38bdf8' : '#f43f5e'
+                const dotColor = rt.online ? '#22d3ee' : '#f43f5e'
+                if (isDualHero) {
+                  return (
+                    <g
+                      key={`m-dn-hero-${rt.id}`}
+                      transform={`translate(180, ${mBotY})`}
+                      onClick={() => handleSelectPeer(rt.id)}
+                      role="button"
+                      tabIndex={0}
+                      className="cursor-pointer focus:outline-none"
+                    >
+                      <rect
+                        x="-132"
+                        y="-46"
+                        width="264"
+                        height="92"
+                        rx="16"
+                        fill="#0c1322"
+                        stroke={isSel ? '#38bdf8' : rt.online ? 'rgba(34,211,238,0.42)' : 'rgba(244,63,94,0.5)'}
+                        strokeWidth={isSel ? 2.2 : 1.4}
+                      />
+                      <rect x="-116" y="-35" width="48" height="15" rx="7.5" fill="rgba(34,211,238,0.16)" />
+                      <text x="-92" y="-24.5" textAnchor="middle" fill="#67e8f9" fontSize="9" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                        {L('PEER', 'AGEN')}
+                      </text>
+                      <text x="-60" y="-24.5" fill="#94a3b8" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+                        {rt.city}
+                      </text>
+                      <circle cx="112" cy="-27" r="4.5" fill={dotColor} />
+                      <text x="-116" y="1" fill="#f8fafc" fontSize="14.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                        {rt.label.slice(0, 22)}
+                      </text>
+                      <text x="-116" y="21" fill="#67e8f9" fontSize="10" fontFamily="JetBrains Mono, monospace">
+                        ↓ {rt.rx} · ↑ {rt.tx}
+                      </text>
+                      <text x="-116" y="36" fill="#94a3b8" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+                        {rt.tcp} TCP · {rt.ports.total} {L('ports', 'port')} ({rt.ports.pub} {L('pub', 'publik')})
+                      </text>
+                    </g>
+                  )
+                }
+                const x = idx === 0 ? 92 : 268
                 return (
                   <g
                     key={`m-dn-y-${rt.id}`}
@@ -458,24 +511,24 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
                     className="cursor-pointer focus:outline-none"
                   >
                     <rect
-                      x={-halfW}
+                      x="-76"
                       y="-31"
-                      width={cardW}
+                      width="152"
                       height="62"
                       rx="13"
                       fill="#0b101b"
                       stroke={isSel ? '#38bdf8' : rt.online ? 'rgba(226,232,240,0.15)' : 'rgba(244,63,94,0.45)'}
                       strokeWidth={isSel ? 2 : 1.1}
                     />
-                    <circle cx={-halfW + 14} cy="-10" r="3.6" fill={dotColor} />
-                    <text x={-halfW + 24} y="-6.5" fill="#f8fafc" fontSize={single ? '12' : '10.8'} fontWeight="700" fontFamily="JetBrains Mono, monospace">
-                      {rt.label.length > (single ? 22 : 16) ? rt.label.slice(0, single ? 21 : 15) + '…' : rt.label}
+                    <circle cx="-62" cy="-10" r="3.6" fill={rt.online ? '#38bdf8' : '#f43f5e'} />
+                    <text x="-52" y="-6.5" fill="#f8fafc" fontSize="10.8" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                      {rt.label.length > 16 ? rt.label.slice(0, 15) + '…' : rt.label}
                     </text>
-                    <text x={-halfW + 12} y="14" fill="#94a3b8" fontSize={single ? '9.5' : '8.6'} fontFamily="JetBrains Mono, monospace">
-                      {rt.shortSub.length > (single ? 28 : 18) ? rt.shortSub.slice(0, single ? 27 : 17) + '…' : rt.shortSub}
+                    <text x="-64" y="14" fill="#94a3b8" fontSize="8.6" fontFamily="JetBrains Mono, monospace">
+                      {rt.shortSub.length > 18 ? rt.shortSub.slice(0, 17) + '…' : rt.shortSub}
                     </text>
-                    <rect x={halfW - 36} y="4" width="26" height="14" rx="5" fill="rgba(56,189,248,0.14)" />
-                    <text x={halfW - 23} y="13.5" textAnchor="middle" fill="#7dd3fc" fontSize="8" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                    <rect x="40" y="4" width="26" height="14" rx="5" fill="rgba(56,189,248,0.14)" />
+                    <text x="53" y="13.5" textAnchor="middle" fill="#7dd3fc" fontSize="8" fontWeight="700" fontFamily="JetBrains Mono, monospace">
                       {rt.mode}
                     </text>
                   </g>
@@ -586,43 +639,49 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
             {/* Wires: Hub -> Right Peer Instances */}
             {targets.map((rt, idx) => {
               const ry = dRightY[idx]
-              const d = hCurve(dHubX + 114, dHubY, dRightX - 104, ry)
+              const targetLeftX = dRightX - dRightHalfW
+              const d = hCurve(dHubX + 114, dHubY, targetLeftX, ry)
               const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
               const stroke = !rt.online ? '#f43f5e' : isSel ? '#38bdf8' : 'url(#d-wire-ok)'
-              const pt = hCurvePoint(dHubX + 114, dHubY, dRightX - 104, ry, dCompact ? 0.56 : 0.5)
+              const pt = hCurvePoint(dHubX + 114, dHubY, targetLeftX, ry, dCompact ? 0.56 : 0.5)
+              const pillLabel = isDualHero && rt.online ? `⇄ ${rt.rttText} · ${rt.mode}` : rt.rttText
+              const pillW = isDualHero ? 120 : 72
               return (
                 <g key={`d-edge-r-${rt.id}`}>
+                  {isDualHero && rt.online && (
+                    <path d={d} fill="none" stroke="#38bdf8" strokeWidth="8" opacity="0.13" />
+                  )}
                   <path
                     d={d}
                     fill="none"
                     stroke={stroke}
-                    strokeWidth={isSel ? 2.8 : 1.9}
+                    strokeWidth={isDualHero ? 2.4 : isSel ? 2.8 : 1.9}
                     strokeDasharray={rt.online ? undefined : '6 5'}
-                    opacity={isSel ? 1 : 0.86}
+                    opacity={isSel || isDualHero ? 1 : 0.86}
                   />
-                  <circle cx={dHubX + 114} cy={dHubY} r="2.8" fill="#38bdf8" />
-                  <circle cx={dRightX - 104} cy={ry} r="2.8" fill={rt.online ? '#22d3ee' : '#f43f5e'} />
+                  <circle cx={dHubX + 114} cy={dHubY} r={isDualHero ? 3.2 : 2.8} fill="#38bdf8" />
+                  <circle cx={targetLeftX} cy={ry} r={isDualHero ? 3.2 : 2.8} fill={rt.online ? '#22d3ee' : '#f43f5e'} />
                   <g transform={`translate(${pt.x}, ${pt.y})`}>
                     <rect
-                      x="-36"
-                      y="-10.5"
-                      width="72"
-                      height="21"
-                      rx="10.5"
+                      x={-pillW / 2}
+                      y="-11.5"
+                      width={pillW}
+                      height="23"
+                      rx="11.5"
                       fill="#09101d"
-                      stroke={rt.online ? 'rgba(34,211,238,0.45)' : 'rgba(244,63,94,0.5)'}
-                      strokeWidth="1"
+                      stroke={rt.online ? 'rgba(56,189,248,0.52)' : 'rgba(244,63,94,0.5)'}
+                      strokeWidth="1.1"
                     />
                     <text
                       x="0"
                       y="3.5"
                       textAnchor="middle"
-                      fill={rt.online ? '#67e8f9' : '#fda4af'}
+                      fill={rt.online ? '#7dd3fc' : '#fda4af'}
                       fontSize="10"
                       fontFamily="JetBrains Mono, monospace"
                       fontWeight="600"
                     >
-                      {rt.rttText}
+                      {pillLabel}
                     </text>
                   </g>
                 </g>
@@ -736,7 +795,50 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
               const ry = dRightY[idx]
               const halfH = dCardH / 2
               const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
-              const dotColor = rt.online ? '#38bdf8' : '#f43f5e'
+              const dotColor = rt.online ? '#22d3ee' : '#f43f5e'
+              if (isDualHero) {
+                return (
+                  <g
+                    key={rt.id}
+                    transform={`translate(${dRightX}, ${ry})`}
+                    onClick={() => handleSelectPeer(rt.id)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') handleSelectPeer(rt.id)
+                    }}
+                    className="cursor-pointer focus:outline-none"
+                  >
+                    <rect
+                      x="-114"
+                      y="-54"
+                      width="228"
+                      height="108"
+                      rx="18"
+                      fill="#0c1322"
+                      stroke={isSel ? '#38bdf8' : rt.online ? 'rgba(34,211,238,0.42)' : 'rgba(244,63,94,0.5)'}
+                      strokeWidth={isSel ? 2.4 : 1.5}
+                    />
+                    <rect x="-98" y="-42" width="54" height="16" rx="8" fill="rgba(34,211,238,0.16)" />
+                    <text x="-71" y="-31" textAnchor="middle" fill="#67e8f9" fontSize="9.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                      {L('PEER', 'AGEN')}
+                    </text>
+                    <text x="-36" y="-31" fill="#94a3b8" fontSize="10" fontFamily="JetBrains Mono, monospace">
+                      {rt.city}
+                    </text>
+                    <circle cx="94" cy="-34" r="5" fill={dotColor} />
+                    <text x="-98" y="-4" fill="#f8fafc" fontSize="15.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                      {rt.label.slice(0, 18)}
+                    </text>
+                    <text x="-98" y="17" fill="#67e8f9" fontSize="10.5" fontFamily="JetBrains Mono, monospace">
+                      ↓ {rt.rx} · ↑ {rt.tx}
+                    </text>
+                    <text x="-98" y="36" fill="#94a3b8" fontSize="10" fontFamily="JetBrains Mono, monospace">
+                      {rt.tcp} TCP · {rt.ports.total} {L('ports', 'port')} ({rt.ports.pub} {L('pub', 'publik')})
+                    </text>
+                  </g>
+                )
+              }
               return (
                 <g
                   key={rt.id}
@@ -759,7 +861,7 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
                     stroke={isSel ? '#38bdf8' : rt.online ? 'rgba(226,232,240,0.15)' : 'rgba(244,63,94,0.45)'}
                     strokeWidth={isSel ? 2 : 1.2}
                   />
-                  <circle cx="-84" cy={dCompact ? -8 : -10} r="4.2" fill={dotColor} />
+                  <circle cx="-84" cy={dCompact ? -8 : -10} r="4.2" fill={rt.online ? '#38bdf8' : '#f43f5e'} />
                   <text x="-72" y={dCompact ? -4 : -6} fill="#f8fafc" fontSize={dCompact ? '12' : '13'} fontWeight="700" fontFamily="JetBrains Mono, monospace">
                     {rt.label.slice(0, 17)}
                   </text>
