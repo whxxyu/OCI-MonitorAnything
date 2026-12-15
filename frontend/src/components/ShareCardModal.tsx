@@ -285,14 +285,16 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
       ctx.fillText(k.sub.slice(0, 42), x + 22, y + 108)
     })
 
-    // 5. Bottom Node Strip (up to 3 nodes cleanly, auto-privacy sanitized)
-    const shownNodes = nodes.slice(0, 3)
+    // 5. Bottom Node Strip (up to 3 nodes directly; for 4+ servers show 2 + aggregate "+N More Servers" summary)
+    const hasOverflow = nodes.length > 3
+    const shownNodes = hasOverflow ? nodes.slice(0, 2) : nodes
+    const restNodes = hasOverflow ? nodes.slice(2) : []
+    const cardSlots = shownNodes.length + (hasOverflow ? 1 : 0)
     const stripY = 458
     const stripH = 114
     const totalW = W - 128
     const nodeGap = 16
-    const nodeW =
-      shownNodes.length > 0 ? (totalW - nodeGap * (shownNodes.length - 1)) / shownNodes.length : totalW
+    const nodeW = cardSlots > 0 ? (totalW - nodeGap * (cardSlots - 1)) / cardSlots : totalW
 
     shownNodes.forEach((n, i) => {
       const x = 64 + i * (nodeW + nodeGap)
@@ -337,6 +339,47 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
       ctx.fillStyle = '#38bdf8'
       ctx.fill()
     })
+
+    if (hasOverflow) {
+      const x = 64 + 2 * (nodeW + nodeGap)
+      drawRoundedRect(ctx, x, stripY, nodeW, stripH, 18)
+      ctx.fillStyle = 'rgba(13, 18, 28, 0.78)'
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.24)'
+      ctx.lineWidth = 1
+      ctx.stroke()
+
+      const restOnline = restNodes.filter((n) => n.status === 'online').length
+      const avgCpu = restNodes.reduce((a, n) => a + (n.live?.metric?.cpu_pct ?? 0), 0) / restNodes.length
+      const avgRam = restNodes.reduce((a, n) => a + (n.live?.metric?.ram_pct ?? 0), 0) / restNodes.length
+      const avgDisk = restNodes.reduce((a, n) => a + (n.live?.metric?.disk_used_pct ?? 0), 0) / restNodes.length
+      const restRegions = new Set(restNodes.map((n) => n.region || n.finops?.region).filter(Boolean)).size
+
+      ctx.beginPath()
+      ctx.arc(x + 22, stripY + 30, 5, 0, Math.PI * 2)
+      ctx.fillStyle = restOnline === restNodes.length ? '#38bdf8' : '#f59e0b'
+      ctx.fill()
+
+      ctx.fillStyle = '#f8fafc'
+      ctx.font = '700 16px "JetBrains Mono", monospace'
+      ctx.fillText(`+${restNodes.length} More Servers`, x + 36, stripY + 35)
+
+      ctx.fillStyle = '#78869b'
+      ctx.font = '500 12px "JetBrains Mono", monospace'
+      ctx.fillText(`${restOnline}/${restNodes.length} online · ${Math.max(1, restRegions)} regions`, x + 22, stripY + 58)
+
+      ctx.fillStyle = '#cbd5e1'
+      ctx.font = '600 13px "JetBrains Mono", monospace'
+      ctx.fillText(`CPU ${avgCpu.toFixed(1)}%   RAM ${avgRam.toFixed(1)}%   DISK ${avgDisk.toFixed(0)}%`, x + 22, stripY + 86)
+
+      const barW = nodeW - 44
+      drawRoundedRect(ctx, x + 22, stripY + 96, barW, 5, 2.5)
+      ctx.fillStyle = 'rgba(255,255,255,0.08)'
+      ctx.fill()
+      drawRoundedRect(ctx, x + 22, stripY + 96, Math.max(8, (Math.min(100, avgRam) / 100) * barW), 5, 2.5)
+      ctx.fillStyle = '#22d3ee'
+      ctx.fill()
+    }
 
     // 6. Footer Bar (Attribution + Auto-Privacy Guarantee)
     ctx.fillStyle = '#64748b'

@@ -101,19 +101,32 @@ export const PulseView: React.FC<PulseViewProps> = memo(
     // Dynamic 3rd KPI: Inter-region peer RTT if multi-node, else Edge RTT (Cloudflare)
     const peers = interconnect?.peers ?? []
     const primaryPeer = peers[0]
-    const linkLabel = primaryPeer
-      ? `${shortCity(interconnect?.hub_region, lang) || 'Hub'} ⇄ ${shortCity(primaryPeer.region, lang) || primaryPeer.node_id}`
-      : L('Edge RTT (CF)', 'RTT Edge (CF)')
+    const reachablePeers = peers.filter((p) => p.reachable && p.rtt_ms > 0)
+    const avgPeerRtt =
+      reachablePeers.length > 0
+        ? reachablePeers.reduce((acc, p) => acc + p.rtt_ms, 0) / reachablePeers.length
+        : null
+    const linkLabel =
+      peers.length > 1
+        ? L(`Mesh Avg (${peers.length})`, `Rerata Mesh (${peers.length})`)
+        : primaryPeer
+        ? `${shortCity(interconnect?.hub_region, lang) || 'Hub'} ⇄ ${shortCity(primaryPeer.region, lang) || primaryPeer.node_id}`
+        : L('Edge RTT (CF)', 'RTT Edge (CF)')
     const primaryPeerNode = primaryPeer ? nodes.find((n) => n.id === primaryPeer.node_id) : undefined
-    const linkValue = primaryPeer
-      ? primaryPeer.reachable
-        ? `${primaryPeer.rtt_ms.toFixed(1)}ms`
-        : primaryPeerNode?.live?.connected
-        ? 'WSS'
+    const linkValue =
+      peers.length > 1
+        ? avgPeerRtt !== null
+          ? `${avgPeerRtt.toFixed(1)}ms`
+          : 'WSS'
+        : primaryPeer
+        ? primaryPeer.reachable
+          ? `${primaryPeer.rtt_ms.toFixed(1)}ms`
+          : primaryPeerNode?.live?.connected
+          ? 'WSS'
+          : '—'
+        : interconnect?.cloudflare_ms
+        ? `${interconnect.cloudflare_ms.toFixed(1)}ms`
         : '—'
-      : interconnect?.cloudflare_ms
-      ? `${interconnect.cloudflare_ms.toFixed(1)}ms`
-      : '—'
 
     return (
       <div className="space-y-6">
@@ -248,7 +261,9 @@ export const PulseView: React.FC<PulseViewProps> = memo(
                             {' '}
                             (
                             <span className="font-mono text-[var(--text-primary)]">
-                              {regionCities.join(' · ')}
+                              {regionCities.length > 3
+                                ? `${regionCities.slice(0, 3).join(' · ')} +${regionCities.length - 3}`
+                                : regionCities.join(' · ')}
                             </span>
                             )
                           </>

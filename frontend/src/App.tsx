@@ -415,16 +415,29 @@ const AppShell: React.FC<{
 
   const peers = overview?.interconnect?.peers ?? []
   const firstPeer = peers[0]
-  const sidebarLinkLabel = firstPeer
-    ? `${shortCity(overview?.interconnect?.hub_region, lang) || 'Hub'} ⇄ ${shortCity(firstPeer.region, lang) || firstPeer.node_id}`
-    : L('Edge RTT (CF)', 'RTT Edge (CF)')
-  const sidebarLinkVal = firstPeer
-    ? firstPeer.reachable
-      ? `${firstPeer.rtt_ms.toFixed(1)} ms`
+  const reachablePeers = peers.filter((p) => p.reachable && p.rtt_ms > 0)
+  const avgPeerMs =
+    reachablePeers.length > 0
+      ? reachablePeers.reduce((a, p) => a + p.rtt_ms, 0) / reachablePeers.length
+      : null
+  const sidebarLinkLabel =
+    peers.length > 1
+      ? L(`Mesh · ${peers.length} links`, `Mesh · ${peers.length} link`)
+      : firstPeer
+      ? `${shortCity(overview?.interconnect?.hub_region, lang) || 'Hub'} ⇄ ${shortCity(firstPeer.region, lang) || firstPeer.node_id}`
+      : L('Edge RTT (CF)', 'RTT Edge (CF)')
+  const sidebarLinkVal =
+    peers.length > 1
+      ? avgPeerMs !== null
+        ? `${avgPeerMs.toFixed(1)} ms`
+        : 'WSS'
+      : firstPeer
+      ? firstPeer.reachable
+        ? `${firstPeer.rtt_ms.toFixed(1)} ms`
+        : '—'
+      : overview?.interconnect?.cloudflare_ms
+      ? `${overview.interconnect.cloudflare_ms.toFixed(1)} ms`
       : '—'
-    : overview?.interconnect?.cloudflare_ms
-    ? `${overview.interconnect.cloudflare_ms.toFixed(1)} ms`
-    : '—'
 
   const isDrawerRouteActive = !MOBILE_PRIMARY_TABS.includes(tab)
 

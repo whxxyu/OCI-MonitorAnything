@@ -125,7 +125,10 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
     return chosen.map((s) => ({ nodeId: n.id, svc: s }))
   })
 
-  const nodeNamesLabel = nodes.map((n) => n.id).join(' + ') || 'fleet'
+  const nodeNamesLabel =
+    nodes.length > 3
+      ? `${nodes.length} ${L('servers', 'server')}`
+      : nodes.map((n) => n.id).join(' + ') || 'fleet'
 
   return (
     <div className="space-y-6">
@@ -272,7 +275,7 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
                 )}
               </p>
             </div>
-            <div className={`grid ${nodes.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
+            <div className={`grid ${nodes.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-2 ${nodes.length > 6 ? 'max-h-44 overflow-y-auto pr-0.5' : ''}`}>
               {nodes.map((n) => {
                 const k = `nginx-${n.id}`
                 const online = n.status === 'online'
@@ -286,10 +289,10 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
                         return res.output || L('Nginx config valid and reloaded.', 'Konfigurasi nginx valid dan berhasil dimuat ulang.')
                       })
                     }
-                    className="py-2 px-3 rounded-xl text-xs font-mono font-semibold aurora-elevated hover:border-cyan-500/45 text-[var(--text-primary)] disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="py-2 px-3 rounded-xl text-xs font-mono font-semibold aurora-elevated hover:border-cyan-500/45 text-[var(--text-primary)] disabled:opacity-50 inline-flex items-center justify-center gap-1.5 min-w-0 cursor-pointer"
                   >
-                    <span className={`h-1.5 w-1.5 rounded-full ${online ? 'dot-live' : 'bg-rose-400'}`} />
-                    {busyKey === k ? L('Working...', 'Memproses...') : n.id}
+                    <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${online ? 'dot-live' : 'bg-rose-400'}`} />
+                    <span className="truncate">{busyKey === k ? L('Working...', 'Memproses...') : n.id}</span>
                   </button>
                 )
               })}
@@ -311,7 +314,7 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
                 )}
               </p>
             </div>
-            <div className={`grid ${nodes.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
+            <div className={`grid ${nodes.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-2 ${nodes.length > 6 ? 'max-h-44 overflow-y-auto pr-0.5' : ''}`}>
               {nodes.map((n) => {
                 const k = `vacuum-${n.id}`
                 const online = n.status === 'online'
@@ -325,10 +328,10 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
                         return res.output || L('Journal logs vacuumed to 200 MB.', 'Arsip log berhasil dibersihkan ke batas 200 MB.')
                       })
                     }
-                    className="py-2 px-3 rounded-xl text-xs font-mono font-semibold aurora-elevated hover:border-amber-500/45 text-[var(--text-primary)] disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="py-2 px-3 rounded-xl text-xs font-mono font-semibold aurora-elevated hover:border-amber-500/45 text-[var(--text-primary)] disabled:opacity-50 inline-flex items-center justify-center gap-1.5 min-w-0 cursor-pointer"
                   >
-                    <span className={`h-1.5 w-1.5 rounded-full ${online ? 'dot-live' : 'bg-rose-400'}`} />
-                    {busyKey === k ? L('Cleaning...', 'Membersihkan...') : n.id}
+                    <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${online ? 'dot-live' : 'bg-rose-400'}`} />
+                    <span className="truncate">{busyKey === k ? L('Cleaning...', 'Membersihkan...') : n.id}</span>
                   </button>
                 )
               })}
@@ -357,7 +360,7 @@ export const RunbooksView: React.FC<RunbooksViewProps> = ({
           </span>
         </div>
 
-        <div className="divide-y divide-[var(--border-subtle)]">
+        <div className={`divide-y divide-[var(--border-subtle)] ${nodes.length > 5 ? 'max-h-72 overflow-y-auto pr-1' : ''}`}>
           {nodes.map((n) => {
             const online = n.status === 'online'
             return (

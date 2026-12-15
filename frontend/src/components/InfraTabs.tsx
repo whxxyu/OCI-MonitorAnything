@@ -23,7 +23,7 @@ export const InfraTabs: React.FC<InfraTabsProps> = ({
 }) => {
   return (
     <div className="border-b border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-      <div className="overflow-x-auto no-scrollbar -mb-px">
+      <div className="min-w-0 flex-1 overflow-x-auto no-scrollbar -mb-px">
         <div className="flex items-center gap-5 sm:gap-7 w-max min-w-full">
           {tabs.map((t) => {
             const active = t.id === activeId

@@ -686,18 +686,20 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({
           </h3>
 
           {nodes.length > 1 && (
-            <div className="inline-flex p-1 rounded-xl aurora-elevated">
-              {nodes.map((n) => (
-                <button
-                  key={n.id}
-                  onClick={() => onSelectNode(n.id)}
-                  className={`px-3 py-1 rounded-lg text-xs font-mono font-semibold cursor-pointer transition-colors ${
-                    n.id === secNode?.id ? 'seg-active' : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {n.id}
-                </button>
-              ))}
+            <div className="max-w-full overflow-x-auto no-scrollbar">
+              <div className="inline-flex w-max p-1 rounded-xl aurora-elevated">
+                {nodes.map((n) => (
+                  <button
+                    key={n.id}
+                    onClick={() => onSelectNode(n.id)}
+                    className={`px-3 py-1 rounded-lg text-xs font-mono font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                      n.id === secNode?.id ? 'seg-active' : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {n.id}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>

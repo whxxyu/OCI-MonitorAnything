@@ -303,6 +303,7 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
         ) : (
           /* Multi-Node Hub <-> Peers Topology */
           <div className="space-y-4">
+            <div className={`space-y-3 ${peers.length > 4 ? 'max-h-[440px] overflow-y-auto pr-1' : ''}`}>
             {peers.map((peer) => {
               const peerNode = nodes.find((n) => n.id === peer.node_id)
               const isSelected = activePeer?.node_id === peer.node_id
@@ -418,6 +419,7 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
                 </div>
               )
             })}
+            </div>
 
             {/* Live RTT Trend for Active Peer */}
             {activePeer && (
@@ -545,20 +547,22 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
               )}
             </h3>
             {nodes.length > 1 && (
-              <div className="inline-flex p-0.5 rounded-lg aurora-elevated">
-                {nodes.map((n) => (
-                  <button
-                    key={n.id}
-                    onClick={() => onSelectNode(n.id)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold cursor-pointer transition-colors ${
-                      n.id === activeId
-                        ? 'seg-active'
-                        : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {n.id}
-                  </button>
-                ))}
+              <div className="max-w-full overflow-x-auto no-scrollbar">
+                <div className="inline-flex w-max p-0.5 rounded-lg aurora-elevated">
+                  {nodes.map((n) => (
+                    <button
+                      key={n.id}
+                      onClick={() => onSelectNode(n.id)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                        n.id === activeId
+                          ? 'seg-active'
+                          : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {n.id}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -631,18 +635,20 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = ({
 
           <div className="flex flex-wrap items-center gap-2">
             {nodes.length > 1 && (
-              <div className="inline-flex p-0.5 rounded-lg aurora-elevated text-[11px] font-mono">
-                {['ALL', ...nodes.map((n) => n.id)].map((id) => (
-                  <button
-                    key={id}
-                    onClick={() => setPortNodeFilter(id)}
-                    className={`px-2.5 py-1 rounded-md cursor-pointer ${
-                      portNodeFilter === id ? 'subtab-active' : 'text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {id === 'ALL' ? L('All', 'Semua') : id}
-                  </button>
-                ))}
+              <div className="max-w-full overflow-x-auto no-scrollbar">
+                <div className="inline-flex w-max p-0.5 rounded-lg aurora-elevated text-[11px] font-mono">
+                  {['ALL', ...nodes.map((n) => n.id)].map((id) => (
+                    <button
+                      key={id}
+                      onClick={() => setPortNodeFilter(id)}
+                      className={`px-2.5 py-1 rounded-md whitespace-nowrap cursor-pointer ${
+                        portNodeFilter === id ? 'subtab-active' : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {id === 'ALL' ? L('All', 'Semua') : id}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
