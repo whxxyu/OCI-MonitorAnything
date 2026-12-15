@@ -724,6 +724,24 @@ WHERE node_id=? AND source='systemd' AND status IN ('active','acknowledged')`, n
 	return keys, rows.Err()
 }
 
+func (s *Store) ListActiveDockerAlertRules(nodeID string) ([]string, error) {
+	rows, err := s.db.Query(`
+SELECT rule_key FROM alerts
+WHERE node_id=? AND source='docker' AND status IN ('active','acknowledged')`, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var keys []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err == nil {
+			keys = append(keys, k)
+		}
+	}
+	return keys, rows.Err()
+}
+
 func (s *Store) AcknowledgeAlert(id int64) error {
 	_, err := s.db.Exec(`UPDATE alerts SET status='acknowledged', updated_ts=? WHERE id=? AND status='active'`, time.Now().Unix(), id)
 	return err

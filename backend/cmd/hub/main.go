@@ -1194,8 +1194,13 @@ func (h *Hub) handleAgentWS(w http.ResponseWriter, r *http.Request) {
 			if push.Services != nil {
 				c.Services = push.Services
 			}
-			if push.Containers != nil {
-				c.Containers = push.Containers
+			containersSynced := push.ContainersSynced || push.Containers != nil
+			if containersSynced {
+				if push.Containers == nil {
+					c.Containers = []protocol.ContainerInfo{}
+				} else {
+					c.Containers = push.Containers
+				}
 			}
 			if secCopy != nil {
 				c.Security = secCopy
@@ -1208,7 +1213,7 @@ func (h *Hub) handleAgentWS(w http.ResponseWriter, r *http.Request) {
 				h.alerts.EvaluateSSH(nodeID, secCopy.ActiveSSH)
 			}
 			h.alerts.EvaluateTelemetry(nodeID, push.Metric, svcsCopy)
-			if len(containersCopy) > 0 {
+			if containersSynced {
 				h.alerts.EvaluateContainers(nodeID, containersCopy)
 			}
 

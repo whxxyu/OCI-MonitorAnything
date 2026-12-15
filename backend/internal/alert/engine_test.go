@@ -136,8 +136,8 @@ func TestForgetNodeCleansState(t *testing.T) {
 	eng.sshActiveKeys["oracle-sg"] = map[string]protocol.SSHSession{"k1": {User: "root"}}
 	eng.svcDownSince["svc_down:oracle-sg:nginx"] = time.Now()
 	eng.svcDownSince["svc_down:oracle-id:nginx"] = time.Now()
-	eng.dockerWasRunning["docker:oracle-sg:api"] = true
-	eng.dockerDownSince["docker:oracle-sg:api"] = time.Now()
+	eng.dockerWasRunning["docker_down:oracle-sg:api"] = true
+	eng.dockerDownSince["docker_down:oracle-sg:api"] = time.Now()
 	eng.sshLastNotified["ssh_login:oracle-sg:root:1.2.3.4"] = time.Now()
 	eng.sshLastNotified["ssh_login:oracle-id:root:1.2.3.4"] = time.Now()
 	eng.mu.Unlock()
@@ -152,7 +152,7 @@ func TestForgetNodeCleansState(t *testing.T) {
 	if _, ok := eng.svcDownSince["svc_down:oracle-sg:nginx"]; ok {
 		t.Fatalf("expected oracle-sg svcDownSince removed")
 	}
-	if eng.dockerWasRunning["docker:oracle-sg:api"] || !eng.dockerDownSince["docker:oracle-sg:api"].IsZero() {
+	if eng.dockerWasRunning["docker_down:oracle-sg:api"] || !eng.dockerDownSince["docker_down:oracle-sg:api"].IsZero() {
 		t.Fatalf("expected oracle-sg docker state removed")
 	}
 	if _, ok := eng.sshLastNotified["ssh_login:oracle-sg:root:1.2.3.4"]; ok {
@@ -160,5 +160,31 @@ func TestForgetNodeCleansState(t *testing.T) {
 	}
 	if !eng.sshInitialized["oracle-id"] || eng.svcDownSince["svc_down:oracle-id:nginx"].IsZero() || eng.sshLastNotified["ssh_login:oracle-id:root:1.2.3.4"].IsZero() {
 		t.Fatalf("expected oracle-id state untouched")
+	}
+}
+
+func TestEvaluateContainersAutoResolvesOnRemove(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "docker-auto-resolve.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	eng := NewEngine(st, nil, false)
+	// Seed an active docker_down alert as if container "old-api" crashed earlier
+	if _, _, err := st.UpsertAlert("docker_down:oracle-id:old-api", "critical", "oracle-id", "docker", "Container issue: old-api", "exited"); err != nil {
+		t.Fatalf("UpsertAlert: %v", err)
+	}
+	eng.mu.Lock()
+	eng.dockerWasRunning["docker_down:oracle-id:old-api"] = true
+	eng.dockerDownSince["docker_down:oracle-id:old-api"] = time.Now().Add(-time.Minute)
+	eng.mu.Unlock()
+
+	// Container is removed via `docker rm` / `docker compose down` -> empty container list arrives
+	eng.EvaluateContainers("oracle-id", []protocol.ContainerInfo{})
+
+	alerts, _ := st.ListAlerts(10)
+	if len(alerts) != 1 || alerts[0].Status != "resolved" {
+		t.Fatalf("expected removed container alert to auto-resolve, got %+v", alerts)
 	}
 }

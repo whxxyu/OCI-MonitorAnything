@@ -119,9 +119,10 @@ type TelemetryPush struct {
 	Meta       *NodeMeta         `json:"meta,omitempty"`
 	Metric     MetricSample      `json:"metric"`
 	Processes  []ProcessInfo     `json:"processes,omitempty"`
-	Services   []ServiceInfo     `json:"services,omitempty"`
-	Containers []ContainerInfo   `json:"containers,omitempty"`
-	Security   *SecuritySnapshot `json:"security,omitempty"`
+	Services         []ServiceInfo     `json:"services,omitempty"`
+	Containers       []ContainerInfo   `json:"containers,omitempty"`
+	ContainersSynced bool              `json:"containers_synced,omitempty"`
+	Security         *SecuritySnapshot `json:"security,omitempty"`
 }
 
 type DailyCost struct {

@@ -140,7 +140,7 @@ func (e *Engine) ForgetNode(nodeID string) {
 			delete(e.svcDownSince, k)
 		}
 	}
-	dkPrefix := "docker:" + nodeID + ":"
+	dkPrefix := "docker_down:" + nodeID + ":"
 	for k := range e.dockerWasRunning {
 		if strings.HasPrefix(k, dkPrefix) {
 			delete(e.dockerWasRunning, k)
@@ -439,14 +439,15 @@ func (e *Engine) EvaluateTelemetry(nodeID string, m protocol.MetricSample, servi
 	}
 }
 
-// EvaluateContainers raises Telegram/Web alerts when a running Docker container crashes, enters restart loop, or becomes unhealthy.
+// EvaluateContainers raises Telegram/Web alerts when a running Docker container crashes, enters restart loop, or becomes unhealthy,
+// and automatically resolves stale docker_down alerts if a container is removed (docker rm / docker compose down).
 func (e *Engine) EvaluateContainers(nodeID string, containers []protocol.ContainerInfo) {
-	if len(containers) == 0 {
-		return
-	}
 	now := time.Now()
+	presentRules := make(map[string]bool, len(containers))
+
 	for _, ct := range containers {
 		key := fmt.Sprintf("docker_down:%s:%s", nodeID, ct.Name)
+		presentRules[key] = true
 		healthyRunning := ct.State == "running" && ct.Health != "unhealthy"
 		if healthyRunning {
 			e.mu.Lock()
@@ -487,6 +488,22 @@ func (e *Engine) EvaluateContainers(nodeID string, containers []protocol.Contain
 		e.trigger(key, sev, nodeID, "docker",
 			fmt.Sprintf(telegram.L("Container issue: %s on %s", "Masalah container: %s pada %s"), ct.Name, nodeID),
 			fmt.Sprintf(telegram.L("Container %s (%s) state=%s (%s)", "Container %s (%s) status=%s (%s)"), ct.Name, ct.Image, ct.State, ct.Status))
+	}
+
+	// Auto-resolve stale docker_down alerts if a container was removed
+	if e.store != nil {
+		if activeKeys, err := e.store.ListActiveDockerAlertRules(nodeID); err == nil {
+			for _, k := range activeKeys {
+				if !presentRules[k] {
+					name := strings.TrimPrefix(k, "docker_down:"+nodeID+":")
+					e.mu.Lock()
+					delete(e.dockerWasRunning, k)
+					delete(e.dockerDownSince, k)
+					e.mu.Unlock()
+					e.resolve(k, fmt.Sprintf(telegram.L("Container %s on %s", "Container %s pada %s"), name, nodeID), nodeID)
+				}
+			}
+		}
 	}
 }
 

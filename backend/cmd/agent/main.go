@@ -320,6 +320,7 @@ func runSession(
 			push.Services = tel.CollectServices(sessCtx)
 			if containers := tel.CollectContainers(sessCtx); containers != nil {
 				push.Containers = containers
+				push.ContainersSynced = true
 			}
 		}
 		if tick%10 == 0 {
