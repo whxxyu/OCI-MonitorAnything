@@ -375,11 +375,12 @@ func Seed(st *store.Store, nodeCount int) []protocol.NodeMeta {
 
 // BuildLiveSample creates realistic live cache entries for a demo node.
 func BuildLiveSample(meta protocol.NodeMeta, idx int, tick int) (protocol.MetricSample, []protocol.ProcessInfo, []protocol.ServiceInfo, protocol.SecuritySnapshot) {
+	sp := demoSpecs[idx%len(demoSpecs)]
 	wave := math.Sin(float64(tick)/4.0+float64(idx)) * 2.4
-	cpu := math.Round((21.5+float64(idx)*1.1+wave)*10) / 10
-	ram := math.Round((29.4-float64(idx)*4.2+wave*0.3)*10) / 10
+	cpu := math.Round(math.Max(8, math.Min(92, sp.CPU+wave))*10) / 10
+	ram := math.Round(math.Max(10, math.Min(88, sp.RAM+math.Cos(float64(tick)/6.0+float64(idx))*1.2))*10) / 10
 	ramUsed := uint64(float64(meta.RAMTotalBytes) * ram / 100.0)
-	diskPct := 18.6 - float64(idx)*6.5
+	diskPct := math.Round(math.Max(5, math.Min(85, sp.DiskPct))*10) / 10
 	diskUsed := uint64(float64(meta.DiskTotalBytes) * diskPct / 100.0)
 
 	m := protocol.MetricSample{

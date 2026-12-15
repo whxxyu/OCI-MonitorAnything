@@ -231,7 +231,12 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
       {
         label: 'FLEET SERVERS',
         value: `${summary.nodes_online}/${summary.nodes_total} Online`,
-        sub: regions.length ? regions.join(' · ') : 'Oracle Cloud Infrastructure',
+        sub:
+          regions.length > 3
+            ? `${regions.slice(0, 3).join(' · ')} +${regions.length - 3}`
+            : regions.length
+            ? regions.join(' · ')
+            : 'Oracle Cloud Infrastructure',
         accent: '#38bdf8',
       },
       {

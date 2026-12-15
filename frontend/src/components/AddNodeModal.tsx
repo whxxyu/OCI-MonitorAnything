@@ -65,6 +65,15 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
     }
   }, [open, nodes, onServerConnected])
 
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
+
   if (!open) return null
 
   const customId = nodeId.trim().replace(/[^a-zA-Z0-9._-]/g, '-')

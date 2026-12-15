@@ -537,6 +537,13 @@ func (e *Engine) EvaluateSSH(nodeID string, sessions []protocol.SSHSession) {
 	}
 	var newSessions []protocol.SSHSession
 	now := time.Now()
+	if len(e.sshLastNotified) > 200 {
+		for k, ts := range e.sshLastNotified {
+			if now.Sub(ts) >= sshNotifyCooldown {
+				delete(e.sshLastNotified, k)
+			}
+		}
+	}
 	for k, s := range cur {
 		if _, existed := prev[k]; !existed {
 			coolKey := nodeID + "|" + k
