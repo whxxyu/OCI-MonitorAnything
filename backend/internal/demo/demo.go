@@ -63,6 +63,97 @@ var demoSpecs = []demoNodeSpec{
 		Egress:  51.2,
 		Email:   "ops-ap@example.com",
 	},
+	{
+		ID:      "oci-ap-singapore",
+		Region:  "ap-singapore-1",
+		IP:      "203.0.113.40",
+		Tenancy: "ocid1.tenancy.oc1..exampledemo0000000000000000000004",
+		Comp:    "ocid1.tenancy.oc1..exampledemo0000000000000000000004",
+		Inst:    "ocid1.instance.oc1.ap-singapore-1.exampledemo00004",
+		CPU:     26.3,
+		RAM:     34.8,
+		DiskPct: 22.1,
+		Egress:  94.6,
+		Email:   "ops-sg@example.com",
+	},
+	{
+		ID:      "oci-uk-london",
+		Region:  "uk-london-1",
+		IP:      "203.0.113.50",
+		Tenancy: "ocid1.tenancy.oc1..exampledemo0000000000000000000005",
+		Comp:    "ocid1.tenancy.oc1..exampledemo0000000000000000000005",
+		Inst:    "ocid1.instance.oc1.uk-london-1.exampledemo00000005",
+		CPU:     21.5,
+		RAM:     26.4,
+		DiskPct: 16.0,
+		Egress:  77.3,
+		Email:   "ops-uk@example.com",
+	},
+	{
+		ID:      "oci-ap-sydney",
+		Region:  "ap-sydney-1",
+		IP:      "203.0.113.60",
+		Tenancy: "ocid1.tenancy.oc1..exampledemo0000000000000000000006",
+		Comp:    "ocid1.tenancy.oc1..exampledemo0000000000000000000006",
+		Inst:    "ocid1.instance.oc1.ap-sydney-1.exampledemo00000006",
+		CPU:     23.0,
+		RAM:     29.5,
+		DiskPct: 15.8,
+		Egress:  44.1,
+		Email:   "ops-au@example.com",
+	},
+	{
+		ID:      "oci-ap-seoul",
+		Region:  "ap-seoul-1",
+		IP:      "203.0.113.70",
+		Tenancy: "ocid1.tenancy.oc1..exampledemo0000000000000000000007",
+		Comp:    "ocid1.tenancy.oc1..exampledemo0000000000000000000007",
+		Inst:    "ocid1.instance.oc1.ap-seoul-1.exampledemo000000007",
+		CPU:     25.2,
+		RAM:     32.1,
+		DiskPct: 19.3,
+		Egress:  62.0,
+		Email:   "ops-kr@example.com",
+	},
+	{
+		ID:      "oci-ap-mumbai",
+		Region:  "ap-mumbai-1",
+		IP:      "203.0.113.80",
+		Tenancy: "ocid1.tenancy.oc1..exampledemo0000000000000000000008",
+		Comp:    "ocid1.tenancy.oc1..exampledemo0000000000000000000008",
+		Inst:    "ocid1.instance.oc1.ap-mumbai-1.exampledemo00000008",
+		CPU:     20.4,
+		RAM:     25.0,
+		DiskPct: 13.5,
+		Egress:  39.8,
+		Email:   "ops-in@example.com",
+	},
+	{
+		ID:      "oci-ca-toronto",
+		Region:  "ca-toronto-1",
+		IP:      "203.0.113.90",
+		Tenancy: "ocid1.tenancy.oc1..exampledemo0000000000000000000009",
+		Comp:    "ocid1.tenancy.oc1..exampledemo0000000000000000000009",
+		Inst:    "ocid1.instance.oc1.ca-toronto-1.exampledemo0000009",
+		CPU:     22.9,
+		RAM:     27.6,
+		DiskPct: 17.4,
+		Egress:  58.5,
+		Email:   "ops-ca@example.com",
+	},
+	{
+		ID:      "oci-sa-saopaulo",
+		Region:  "sa-saopaulo-1",
+		IP:      "203.0.113.100",
+		Tenancy: "ocid1.tenancy.oc1..exampledemo0000000000000000000010",
+		Comp:    "ocid1.tenancy.oc1..exampledemo0000000000000000000010",
+		Inst:    "ocid1.instance.oc1.sa-saopaulo-1.exampledemo000010",
+		CPU:     21.1,
+		RAM:     24.8,
+		DiskPct: 12.9,
+		Egress:  33.4,
+		Email:   "ops-sa@example.com",
+	},
 }
 
 // Seed populates realistic anonymized OCI telemetry, FinOps, probes, and audit entries into SQLite for `--demo`.
@@ -458,14 +549,19 @@ func Interconnect(metas []protocol.NodeMeta) protocol.InterconnectSnapshot {
 		OCIAPIMs:     4.2,
 		Peers:        []protocol.PeerLatency{},
 	}
+	demoRTTs := []float64{112.4, 118.6, 164.2, 121.8, 148.5, 134.0, 212.4, 54.2, 142.0}
 	for i := 1; i < len(metas); i++ {
-		base := 18.4 + float64(i-1)*24.0
-		if i == 1 {
-			base = 112.4
+		base := 48.0 + float64(i)*14.0
+		if i-1 < len(demoRTTs) {
+			base = demoRTTs[i-1]
 		}
 		hist := make([]float64, 16)
 		for k := range hist {
 			hist[k] = math.Round((base+math.Sin(float64(k)/2.5)*1.8)*10) / 10
+		}
+		mode := "tcp"
+		if i%2 == 0 {
+			mode = "wss"
 		}
 		peer := protocol.PeerLatency{
 			NodeID:    metas[i].ID,
@@ -473,7 +569,7 @@ func Interconnect(metas []protocol.NodeMeta) protocol.InterconnectSnapshot {
 			Address:   fmt.Sprintf("%s:443", metas[i].PublicIP),
 			RTTMs:     base,
 			Reachable: true,
-			ProbeMode: "tcp",
+			ProbeMode: mode,
 			HistoryMs: hist,
 		}
 		ic.Peers = append(ic.Peers, peer)

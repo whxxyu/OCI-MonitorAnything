@@ -165,7 +165,7 @@ var upgrader = websocket.Upgrader{
 
 func main() {
 	demoMode := flag.Bool("demo", false, "Run in standalone demo mode with realistic anonymized OCI telemetry")
-	demoNodes := flag.Int("demo-nodes", 2, "Number of simulated OCI nodes in --demo mode (1..3)")
+	demoNodes := flag.Int("demo-nodes", 2, "Number of simulated OCI nodes in --demo mode (1..10)")
 	showVersion := flag.Bool("version", false, "Print Hub version and exit")
 	healthCheck := flag.Bool("healthcheck", false, "Check local Hub /api/healthz endpoint and exit 0 if healthy")
 	reset2FA := flag.Bool("reset-2fa", false, "Disable 2FA (TOTP) in the SQLite database for emergency recovery and exit")
