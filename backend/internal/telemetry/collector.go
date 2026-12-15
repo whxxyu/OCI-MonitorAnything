@@ -37,8 +37,11 @@ type managedUnit struct {
 type Collector struct {
 	nodeID string
 
-	managedUnits      []managedUnit
-	controllableUnits map[string]bool
+	managedUnits         []managedUnit
+	baseControllable     map[string]bool
+	controllableUnits    map[string]bool
+	autoDiscoverServices bool
+	systemdDir           string
 
 	mu            sync.Mutex
 	prevTotal     *cpuTimes
@@ -135,14 +138,22 @@ func NewCollector(nodeID string) *Collector {
 		addUnit(u)
 	}
 
+	baseCtrl := make(map[string]bool, len(ctrl))
+	for k, v := range ctrl {
+		baseCtrl[k] = v
+	}
+
 	return &Collector{
-		nodeID:            nodeID,
-		managedUnits:      units,
-		controllableUnits: ctrl,
-		prevCores:         make(map[string]cpuTimes),
-		prevProcCPU:       make(map[int]uint64),
-		clkTck:            100.0,
-		uidCache:          make(map[string]string),
+		nodeID:               nodeID,
+		managedUnits:         units,
+		baseControllable:     baseCtrl,
+		controllableUnits:    ctrl,
+		autoDiscoverServices: strings.TrimSpace(os.Getenv("AUTO_DISCOVER_SERVICES")) != "0",
+		systemdDir:           "/etc/systemd/system",
+		prevCores:            make(map[string]cpuTimes),
+		prevProcCPU:          make(map[int]uint64),
+		clkTck:               100.0,
+		uidCache:             make(map[string]string),
 	}
 }
 
@@ -751,23 +762,84 @@ func parseCgroupUnit(cg string) string {
 	return ""
 }
 
+var autoDiscoverSkipPrefixes = []string{
+	"snap.",
+	"systemd-",
+	"dbus-",
+	"cloud-init",
+	"apt-",
+	"dpkg-",
+	"unattended-upgrades",
+	"motd",
+	"getty",
+	"serial-getty",
+	"user@",
+}
+
+// discoverCustomSystemdUnits scans /etc/systemd/system for regular .service files
+// (skipping symlinks/aliases, masked /dev/null links, template @ units, and OS noise).
+func discoverCustomSystemdUnits(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".service") || strings.Contains(name, "@") {
+			continue
+		}
+		if !validUnitRe.MatchString(name) {
+			continue
+		}
+		low := strings.ToLower(name)
+		skip := false
+		for _, p := range autoDiscoverSkipPrefixes {
+			if strings.HasPrefix(low, p) {
+				skip = true
+				break
+			}
+		}
+		if skip {
+			continue
+		}
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
 func (c *Collector) CollectServices(ctx context.Context) []protocol.ServiceInfo {
 	args := []string{
 		"show",
-		"--property=Id,LoadState,UnitFileState,ActiveState,SubState,MemoryCurrent,MainPID,ActiveEnterTimestamp",
+		"--property=Id,LoadState,UnitFileState,ActiveState,SubState,Type,MemoryCurrent,MainPID,ActiveEnterTimestamp",
 	}
-	metaMap := make(map[string]struct {
-		name     string
-		ctrl     bool
-		explicit bool
-	})
+	type unitMeta struct {
+		name       string
+		ctrl       bool
+		explicit   bool
+		autoCustom bool
+	}
+	metaMap := make(map[string]unitMeta, len(c.managedUnits)+12)
 	for _, u := range c.managedUnits {
 		args = append(args, u.Unit)
-		metaMap[u.Unit] = struct {
-			name     string
-			ctrl     bool
-			explicit bool
-		}{name: u.Name, ctrl: u.CanControl, explicit: u.Explicit}
+		metaMap[u.Unit] = unitMeta{name: u.Name, ctrl: u.CanControl, explicit: u.Explicit}
+	}
+	if c.autoDiscoverServices && c.systemdDir != "" {
+		for _, unit := range discoverCustomSystemdUnits(c.systemdDir) {
+			if _, exists := metaMap[unit]; exists {
+				continue
+			}
+			args = append(args, unit)
+			metaMap[unit] = unitMeta{
+				name:       strings.TrimSuffix(unit, ".service"),
+				ctrl:       !strings.HasPrefix(unit, "oci-monitor-anything-"),
+				autoCustom: true,
+			}
+		}
 	}
 
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -780,6 +852,11 @@ func (c *Collector) CollectServices(ctx context.Context) []protocol.ServiceInfo 
 	blocks := strings.Split(strings.TrimSpace(string(out)), "\n\n")
 	now := time.Now()
 	svcs := make([]protocol.ServiceInfo, 0, len(blocks))
+	nextCtrl := make(map[string]bool, len(c.baseControllable)+8)
+	for k, v := range c.baseControllable {
+		nextCtrl[k] = v
+	}
+
 	for _, block := range blocks {
 		kv := make(map[string]string)
 		for _, line := range strings.Split(block, "\n") {
@@ -792,6 +869,10 @@ func (c *Collector) CollectServices(ctx context.Context) []protocol.ServiceInfo 
 			continue
 		}
 		meta := metaMap[unit]
+		// Skip auto-discovered oneshot timers/scripts (e.g. backup/reset jobs)
+		if meta.autoCustom && kv["Type"] == "oneshot" {
+			continue
+		}
 		// Skip auto-discovered units that are installed but disabled & inactive (avoid false-positive alerts)
 		if !meta.explicit && kv["ActiveState"] == "inactive" && kv["UnitFileState"] != "enabled" {
 			continue
@@ -806,6 +887,9 @@ func (c *Collector) CollectServices(ctx context.Context) []protocol.ServiceInfo 
 		if meta.name != "" {
 			info.DisplayName = meta.name
 			info.CanControl = meta.ctrl
+		}
+		if info.CanControl {
+			nextCtrl[unit] = true
 		}
 		if memStr := kv["MemoryCurrent"]; memStr != "" && memStr != "[not set]" && memStr != "infinity" {
 			if v, err := strconv.ParseUint(memStr, 10, 64); err == nil && v < (1<<50) {
@@ -825,6 +909,10 @@ func (c *Collector) CollectServices(ctx context.Context) []protocol.ServiceInfo 
 		}
 		svcs = append(svcs, info)
 	}
+
+	c.mu.Lock()
+	c.controllableUnits = nextCtrl
+	c.mu.Unlock()
 	return svcs
 }
 
@@ -986,7 +1074,10 @@ func (c *Collector) GetUnitLogs(ctx context.Context, req protocol.RPCLogsRequest
 func (c *Collector) ControlService(ctx context.Context, req protocol.RPCServiceActionRequest) (protocol.RPCServiceActionResponse, error) {
 	unit := strings.TrimSpace(req.Unit)
 	action := strings.TrimSpace(req.Action)
-	if !c.controllableUnits[unit] {
+	c.mu.Lock()
+	allowed := c.controllableUnits[unit]
+	c.mu.Unlock()
+	if !allowed {
 		return protocol.RPCServiceActionResponse{}, fmt.Errorf("service %q is not in controllable allowlist", unit)
 	}
 	if action != "restart" && action != "reload" {

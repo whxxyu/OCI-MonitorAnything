@@ -134,8 +134,8 @@ func TestForgetNodeCleansState(t *testing.T) {
 	eng.sshInitialized["oracle-sg"] = true
 	eng.sshInitialized["oracle-id"] = true
 	eng.sshActiveKeys["oracle-sg"] = map[string]protocol.SSHSession{"k1": {User: "root"}}
-	eng.svcDownSince["svc:oracle-sg:nginx"] = time.Now()
-	eng.svcDownSince["svc:oracle-id:nginx"] = time.Now()
+	eng.svcDownSince["svc_down:oracle-sg:nginx"] = time.Now()
+	eng.svcDownSince["svc_down:oracle-id:nginx"] = time.Now()
 	eng.dockerWasRunning["docker:oracle-sg:api"] = true
 	eng.dockerDownSince["docker:oracle-sg:api"] = time.Now()
 	eng.sshLastNotified["ssh_login:oracle-sg:root:1.2.3.4"] = time.Now()
@@ -149,7 +149,7 @@ func TestForgetNodeCleansState(t *testing.T) {
 	if eng.sshInitialized["oracle-sg"] || len(eng.sshActiveKeys["oracle-sg"]) != 0 {
 		t.Fatalf("expected oracle-sg ssh state removed")
 	}
-	if _, ok := eng.svcDownSince["svc:oracle-sg:nginx"]; ok {
+	if _, ok := eng.svcDownSince["svc_down:oracle-sg:nginx"]; ok {
 		t.Fatalf("expected oracle-sg svcDownSince removed")
 	}
 	if eng.dockerWasRunning["docker:oracle-sg:api"] || !eng.dockerDownSince["docker:oracle-sg:api"].IsZero() {
@@ -158,7 +158,7 @@ func TestForgetNodeCleansState(t *testing.T) {
 	if _, ok := eng.sshLastNotified["ssh_login:oracle-sg:root:1.2.3.4"]; ok {
 		t.Fatalf("expected oracle-sg sshLastNotified removed")
 	}
-	if !eng.sshInitialized["oracle-id"] || eng.svcDownSince["svc:oracle-id:nginx"].IsZero() || eng.sshLastNotified["ssh_login:oracle-id:root:1.2.3.4"].IsZero() {
+	if !eng.sshInitialized["oracle-id"] || eng.svcDownSince["svc_down:oracle-id:nginx"].IsZero() || eng.sshLastNotified["ssh_login:oracle-id:root:1.2.3.4"].IsZero() {
 		t.Fatalf("expected oracle-id state untouched")
 	}
 }

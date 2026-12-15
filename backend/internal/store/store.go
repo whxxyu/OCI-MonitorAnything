@@ -522,8 +522,26 @@ func (s *Store) UpsertProbeByURL(p protocol.ProbeConfig) (bool, error) {
 }
 
 func (s *Store) DeleteProbe(id int64) error {
-	_, err := s.db.Exec(`DELETE FROM probes WHERE id=?`, id)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.Exec(`DELETE FROM probe_results WHERE probe_id=?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(
+		`DELETE FROM alerts WHERE rule_key IN (?, ?)`,
+		fmt.Sprintf("probe_down:%d", id),
+		fmt.Sprintf("ssl_expiry:%d", id),
+	); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM probes WHERE id=?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) InsertProbeResult(r protocol.ProbeResult) error {

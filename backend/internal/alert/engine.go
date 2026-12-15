@@ -134,7 +134,7 @@ func (e *Engine) ForgetNode(nodeID string) {
 	defer e.mu.Unlock()
 	delete(e.sshInitialized, nodeID)
 	delete(e.sshActiveKeys, nodeID)
-	svcPrefix := "svc:" + nodeID + ":"
+	svcPrefix := "svc_down:" + nodeID + ":"
 	for k := range e.svcDownSince {
 		if strings.HasPrefix(k, svcPrefix) {
 			delete(e.svcDownSince, k)

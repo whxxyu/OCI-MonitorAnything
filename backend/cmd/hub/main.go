@@ -2314,6 +2314,7 @@ func (h *Hub) handleProbeItem(w http.ResponseWriter, r *http.Request, user strin
 			return
 		}
 		h.recordAudit(user, auth.ClientIP(r), "probe.delete", fmt.Sprintf("probe#%d", id), "ok", "")
+		h.broadcastOverview()
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}
