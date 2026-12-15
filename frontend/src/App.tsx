@@ -1075,7 +1075,6 @@ const AppShell: React.FC<{
                   interconnect={overview.interconnect}
                   selectedNodeId={selectedNodeId}
                   onSelectNode={setSelectedNodeId}
-                  onOpenCompute={(id) => openNodeModule('compute', id)}
                   onAddNode={() => setAddNodeOpen(true)}
                 />
               ) : tab === 'compute' ? (

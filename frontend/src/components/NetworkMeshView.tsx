@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react'
 import {
   Activity,
   Check,
-  Cloud,
   Copy,
   Globe,
   Network,
@@ -24,7 +23,6 @@ interface NetworkMeshViewProps {
   interconnect?: InterconnectSnapshot
   selectedNodeId: string
   onSelectNode: (id: string) => void
-  onOpenCompute: (nodeId: string) => void
   onAddNode?: () => void
 }
 
@@ -40,7 +38,6 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = React.memo(({
   interconnect,
   selectedNodeId,
   onSelectNode,
-  onOpenCompute,
   onAddNode,
 }) => {
   const { lang, L } = useI18n()
@@ -232,191 +229,160 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = React.memo(({
               </div>
             )}
           </div>
-        ) : peers.length === 0 ? (
-          /* Single-Instance Edge Topology */
-          <div className="grid grid-cols-1 md:grid-cols-11 gap-3 items-center">
+        ) : (
+          /* Clean, Zero-Ambiguity Links List (Origin Hub once + 1 crisp row per peer link) */
+          <div className="space-y-3 min-w-0">
+            {/* Origin Hub Banner (shown ONCE — never duplicated per peer) */}
             <div
-              onClick={() => hubNode && onOpenCompute(hubNode.id)}
-              className="md:col-span-4 aurora-elevated rounded-xl px-4 py-3.5 flex items-center justify-between gap-3 cursor-pointer hover:border-sky-400/40 transition-colors"
+              onClick={() => hubNode && onSelectNode(hubNode.id)}
+              className="aurora-elevated rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 cursor-pointer hover:border-sky-400/35 transition-colors"
             >
               <div className="min-w-0">
-                <div className="text-[10px] font-mono uppercase tracking-wider text-sky-400 font-semibold">
-                  {L('INSTANCE', 'SERVER')} · {hubRegionLabel}
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider">
+                  <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 font-semibold">
+                    {L('HUB ORIGIN', 'SUMBER PUSAT')}
+                  </span>
+                  <span className="text-[var(--text-muted)]">{hubRegionLabel}</span>
+                  {hubNode?.public_ip && (
+                    <>
+                      <span className="text-[var(--text-muted)]">·</span>
+                      <span className="text-[var(--text-muted)] normal-case">{maskIP(hubNode.public_ip)}</span>
+                    </>
+                  )}
                 </div>
-                <div className="text-sm font-bold font-mono text-[var(--text-primary)] mt-0.5">
-                  {hubNode?.id || 'hub'}
-                </div>
-                <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
-                  {maskIP(hubNode?.public_ip)}
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 mt-1 font-mono">
+                  <span className="text-sm font-bold text-[var(--text-primary)]">
+                    {hubNode?.id || interconnect?.hub_node_id || 'hub'}
+                  </span>
+                  <span className="text-xs text-cyan-400 font-semibold">
+                    {hubNode?.live?.metric
+                      ? fmtBitrate(hubNode.live.metric.net_rx_bps + hubNode.live.metric.net_tx_bps)
+                      : '—'}
+                  </span>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    {hubNode?.live?.metric ? `${hubNode.live.metric.tcp_estab} TCP` : 'VNIC'}
+                  </span>
                 </div>
               </div>
-              <div className="text-right font-mono shrink-0">
-                <div className="text-xs font-semibold text-cyan-400">
-                  {hubNode?.live?.metric
-                    ? fmtBitrate(hubNode.live.metric.net_rx_bps + hubNode.live.metric.net_tx_bps)
-                    : '—'}
-                </div>
-                <div className="text-[10px] text-[var(--text-muted)]">
-                  {hubNode?.live?.metric ? `${hubNode.live.metric.tcp_estab} TCP` : 'VNIC'}
-                </div>
-              </div>
-            </div>
 
-            <div className="md:col-span-3 flex flex-col items-center justify-center py-1 gap-1.5">
-              <div className="w-full flex items-center gap-2">
-                <div className="h-[2px] flex-1 bg-gradient-to-r from-slate-300/75 to-sky-400/85 rounded-full" />
-                <span className="px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-cyan-500/12 border border-cyan-500/30 text-cyan-300 whitespace-nowrap">
-                  {interconnect?.cloudflare_ms
-                    ? `${interconnect.cloudflare_ms.toFixed(1)} ms Edge`
-                    : L('Measuring...', 'Mengukur...')}
+              <div className="flex sm:hidden flex-wrap items-center gap-1.5 text-[11px] font-mono shrink-0">
+                <span className="px-2 py-1 rounded-lg bg-slate-500/10 border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                  Cloudflare{' '}
+                  <strong className="text-[var(--text-primary)]">
+                    {interconnect?.cloudflare_ms ? `${interconnect.cloudflare_ms.toFixed(1)} ms` : '—'}
+                  </strong>
                 </span>
-                <div className="h-[2px] flex-1 bg-gradient-to-r from-sky-400/80 to-slate-300/75 rounded-full" />
+                <span className="px-2 py-1 rounded-lg bg-slate-500/10 border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                  OCI API{' '}
+                  <strong className="text-[var(--text-primary)]">
+                    {interconnect?.oci_api_ms ? `${interconnect.oci_api_ms.toFixed(1)} ms` : '—'}
+                  </strong>
+                </span>
               </div>
-              <span className="text-[10.5px] font-mono text-[var(--text-muted)]">
-                {L('Single-Node Mode · Direct Internet', 'Mode Satu Server · Jaringan Langsung')}
-              </span>
             </div>
 
-            <div className="md:col-span-4 aurora-elevated rounded-xl px-4 py-3.5 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-[10px] font-mono uppercase tracking-wider text-sky-300 font-semibold">
-                  {L('GLOBAL EDGE & OCI API', 'EDGE GLOBAL & OCI API')}
-                </div>
-                <div className="text-sm font-bold font-mono text-[var(--text-primary)] mt-0.5 flex items-center gap-1.5">
-                  <Cloud className="h-4 w-4 text-cyan-400" /> 1.1.1.1 &amp; OCI
-                </div>
-                <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
-                  {L('TCP 443 Synthetic Probe (30s)', 'Uji TCP 443 Otomatis (30 dtk)')}
-                </div>
-              </div>
-              <div className="text-right font-mono shrink-0">
-                <div className="text-xs font-semibold text-[var(--text-primary)]">
-                  {interconnect?.oci_api_ms ? `${interconnect.oci_api_ms.toFixed(1)} ms` : '—'}
-                </div>
-                <div className="text-[10px] text-[var(--text-muted)]">OCI API</div>
-              </div>
-            </div>
-          </div>
-        ) : (
-          /* Multi-Node Hub <-> Peers Topology */
-          <div className="space-y-4">
-            <div className={`space-y-3 ${peers.length > 4 ? 'max-h-[440px] overflow-y-auto pr-1' : ''}`}>
-            {peers.map((peer) => {
-              const peerNode = nodes.find((n) => n.id === peer.node_id)
-              const isSelected = activePeer?.node_id === peer.node_id
-              return (
-                <div
-                  key={peer.node_id}
-                  onClick={() => setSelectedPeerId(peer.node_id)}
-                  className={`grid grid-cols-1 md:grid-cols-11 gap-3 items-center rounded-xl transition-colors ${
-                    peers.length > 1 ? 'cursor-pointer' : ''
-                  }`}
-                >
-                  <div
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      if (hubNode) onOpenCompute(hubNode.id)
-                    }}
-                    className="md:col-span-4 aurora-elevated rounded-xl px-4 py-3.5 flex items-center justify-between gap-3 cursor-pointer hover:border-sky-400/40 transition-colors"
+            {peers.length === 0 ? (
+              <div className="aurora-elevated rounded-xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[var(--text-muted)]">
+                <span>
+                  {L(
+                    'Single-instance mode — no peer servers connected yet.',
+                    'Mode satu server — belum ada server lain yang terhubung.'
+                  )}
+                </span>
+                {onAddNode && (
+                  <button
+                    type="button"
+                    onClick={onAddNode}
+                    className="px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
                   >
-                    <div className="min-w-0">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-sky-400 font-semibold">
-                        {L('HUB', 'PUSAT')} · {hubRegionLabel}
-                      </div>
-                      <div className="text-sm font-bold font-mono text-[var(--text-primary)] mt-0.5">
-                        {hubNode?.id || interconnect?.hub_node_id}
-                      </div>
-                      <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
-                        {maskIP(hubNode?.public_ip)}
-                      </div>
-                    </div>
-                    <div className="text-right font-mono shrink-0">
-                      <div className="text-xs font-semibold text-cyan-400">
-                        {hubNode?.live?.metric
-                          ? fmtBitrate(hubNode.live.metric.net_rx_bps + hubNode.live.metric.net_tx_bps)
-                          : '—'}
-                      </div>
-                      <div className="text-[10px] text-[var(--text-muted)]">
-                        {hubNode?.live?.metric ? `${hubNode.live.metric.tcp_estab} TCP` : 'VNIC'}
-                      </div>
-                    </div>
-                  </div>
+                    {L('+ Add Server', '+ Tambah Server')}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className={`space-y-2 ${peers.length > 6 ? 'max-h-[420px] overflow-y-auto pr-1' : ''}`}>
+                {peers.map((peer) => {
+                  const peerNode = nodes.find((n) => n.id === peer.node_id)
+                  const isSelected = activePeer?.node_id === peer.node_id
+                  const wsAlive = Boolean(peerNode?.live?.connected)
+                  const isOK = peer.reachable
+                  const dotCls = isOK ? 'bg-sky-400' : wsAlive ? 'bg-amber-400' : 'bg-rose-500'
+                  const pillCls = isOK
+                    ? 'bg-cyan-500/12 border-cyan-500/30 text-cyan-300'
+                    : wsAlive
+                    ? 'bg-sky-500/12 border-sky-500/30 text-sky-300'
+                    : 'bg-rose-500/12 border-rose-500/30 text-rose-400'
+                  const pillText = isOK
+                    ? `${peer.rtt_ms.toFixed(1)} ms`
+                    : wsAlive
+                    ? L('WSS Active', 'WSS Aktif')
+                    : L('Offline', 'Offline')
+                  const modeLabel = isOK
+                    ? peer.probe_mode === 'wss'
+                      ? L('WSS Tunnel', 'Tunnel WSS')
+                      : L('Direct TCP', 'TCP Langsung')
+                    : wsAlive
+                    ? L('Measuring…', 'Mengukur…')
+                    : L('Disconnected', 'Terputus')
+                  const peerRegion = (peer.region || peerNode?.region || 'OCI').toUpperCase()
+                  const peerCity = shortCity(peer.region || peerNode?.region, lang) || peerRegion
+                  const bitrate = peerNode?.live?.metric
+                    ? fmtBitrate(peerNode.live.metric.net_rx_bps + peerNode.live.metric.net_tx_bps)
+                    : '—'
+                  const tcpCount = peerNode?.live?.metric?.tcp_estab
 
-                  <div className="md:col-span-3 flex flex-col items-center justify-center py-1 gap-1.5">
-                    {(() => {
-                      const wsAlive = Boolean(peerNode?.live?.connected)
-                      const isOK = peer.reachable
-                      const pillCls = isOK
-                        ? 'bg-cyan-500/12 border-cyan-500/30 text-cyan-300'
-                        : wsAlive
-                        ? 'bg-sky-500/12 border-sky-500/30 text-sky-300'
-                        : 'bg-rose-500/12 border-rose-500/30 text-rose-400'
-                      const pillText = isOK
-                        ? `${peer.rtt_ms.toFixed(1)} ms RTT`
-                        : wsAlive
-                        ? L('WSS Active', 'WSS Aktif')
-                        : L('Agent Offline', 'Agen Offline')
-                      const subText = isOK
-                        ? peer.probe_mode === 'wss'
-                          ? L('WSS Tunnel RTT · Firewall-Safe', 'RTT Tunnel WSS · Tembus Firewall')
-                          : L('WSS Telemetry · Direct TCP RTT', 'Telemetri WSS · RTT TCP Langsung')
-                        : wsAlive
-                        ? L('Measuring WSS tunnel latency...', 'Mengukur latensi tunnel WSS...')
-                        : L('Waiting for agent reconnect', 'Menunggu agen tersambung kembali')
-                      return (
-                        <>
-                          <div className="w-full flex items-center gap-2">
-                            <div className="h-[2px] flex-1 bg-gradient-to-r from-slate-300/75 to-sky-400/85 rounded-full" />
-                            <span
-                              className={`px-2.5 py-1 rounded-full text-xs font-mono font-semibold whitespace-nowrap border ${pillCls}`}
-                            >
-                              {pillText}
-                            </span>
-                            <div className="h-[2px] flex-1 bg-gradient-to-r from-sky-400/80 to-slate-300/75 rounded-full" />
-                          </div>
-                          <span className="text-[10.5px] font-mono text-[var(--text-muted)] text-center">
-                            {subText}
+                  return (
+                    <button
+                      type="button"
+                      key={peer.node_id}
+                      onClick={() => {
+                        setSelectedPeerId(peer.node_id)
+                        if (peerNode) onSelectNode(peerNode.id)
+                      }}
+                      className={`w-full text-left aurora-elevated rounded-xl px-3.5 py-3 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                        isSelected
+                          ? 'border-sky-400/45 bg-sky-500/[0.05]'
+                          : 'hover:border-sky-400/30'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className={`h-2 w-2 rounded-full shrink-0 ${dotCls}`} />
+                          <span className="text-xs sm:text-sm font-bold font-mono text-[var(--text-primary)] truncate">
+                            {peer.node_id}
                           </span>
-                        </>
-                      )
-                    })()}
-                  </div>
+                          <span className="hidden sm:inline text-[10.5px] font-mono text-[var(--text-muted)] shrink-0">
+                            {hubCity} ⇄ {peerCity}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-y-0.5 sm:gap-x-2 text-[11px] font-mono text-[var(--text-muted)]">
+                          <span className="truncate">
+                            {peerRegion}
+                            {peerNode?.public_ip ? ` · ${maskIP(peerNode.public_ip)}` : ''}
+                          </span>
+                          <span className="hidden sm:inline">·</span>
+                          <span>
+                            <span className="text-[var(--text-secondary)]">{bitrate}</span>
+                            {tcpCount !== undefined ? ` · ${tcpCount} TCP` : ''}
+                          </span>
+                        </div>
+                      </div>
 
-                  <div
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      if (peerNode) onOpenCompute(peerNode.id)
-                    }}
-                    className={`md:col-span-4 aurora-elevated rounded-xl px-4 py-3.5 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
-                      isSelected ? 'border-sky-400/40' : 'hover:border-sky-400/35'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-sky-300 font-semibold">
-                        {L('AGENT', 'AGEN')} · {(peer.region || peerNode?.region || 'OCI').toUpperCase()}
+                      <div className="shrink-0 text-right font-mono space-y-1">
+                        <span
+                          className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap border ${pillCls}`}
+                        >
+                          {pillText}
+                        </span>
+                        <div className="text-[10px] text-[var(--text-muted)] whitespace-nowrap">
+                          {modeLabel}
+                        </div>
                       </div>
-                      <div className="text-sm font-bold font-mono text-[var(--text-primary)] mt-0.5">
-                        {peer.node_id}
-                      </div>
-                      <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
-                        {maskIP(peerNode?.public_ip)}
-                      </div>
-                    </div>
-                    <div className="text-right font-mono shrink-0">
-                      <div className="text-xs font-semibold text-[var(--text-primary)]">
-                        {peerNode?.live?.metric
-                          ? fmtBitrate(peerNode.live.metric.net_rx_bps + peerNode.live.metric.net_tx_bps)
-                          : '—'}
-                      </div>
-                      <div className="text-[10px] text-[var(--text-muted)]">
-                        {peerNode?.live?.metric ? `${peerNode.live.metric.tcp_estab} TCP` : 'VNIC'}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )
-            })}
-            </div>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
 
             {/* Live RTT Trend for Active Peer */}
             {activePeer && (
@@ -425,8 +391,8 @@ export const NetworkMeshView: React.FC<NetworkMeshViewProps> = React.memo(({
                   <span className="text-[var(--text-secondary)] font-sans font-medium flex items-center gap-1.5">
                     <Activity className="h-3.5 w-3.5 text-cyan-400" />
                     {L(
-                      `TCP RTT Trend ${hubCity} ⇄ ${shortCity(activePeer.region, lang) || activePeer.node_id} (30s probe)`,
-                      `Tren RTT TCP ${hubCity} ⇄ ${shortCity(activePeer.region, lang) || activePeer.node_id} (uji tiap 30 dtk)`
+                      `RTT Trend ${hubCity} ⇄ ${shortCity(activePeer.region, lang) || activePeer.node_id} (30s probe)`,
+                      `Tren RTT ${hubCity} ⇄ ${shortCity(activePeer.region, lang) || activePeer.node_id} (uji tiap 30 dtk)`
                     )}
                   </span>
                   <div className="flex items-center gap-3 text-[11px] text-[var(--text-muted)]">
