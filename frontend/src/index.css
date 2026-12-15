@@ -224,6 +224,32 @@ html.light .aurora-overlay {
   background-repeat: no-repeat, repeat;
 }
 
+/* Isolated wires-only flow layer (zero text/cards/patterns — GPU-promoted, paused off-screen) */
+.topo-flow-layer {
+  transform: translateZ(0);
+  contain: layout paint style;
+}
+@keyframes topoFlow {
+  from {
+    stroke-dashoffset: 48;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.topo-flow-path {
+  animation: topoFlow 2s linear infinite;
+}
+.topo-flow-paused .topo-flow-path {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .topo-flow-path {
+    animation: none;
+    opacity: 0;
+  }
+}
+
 /* Crisp obsidian topbar & mobile dock (zero framebuffer blur readback on mobile for locked 120fps scroll) */
 .glass-header {
   background-color: rgba(7, 9, 15, 0.96);

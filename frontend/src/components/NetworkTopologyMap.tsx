@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Cloud, Network, Radio, Server } from 'lucide-react'
 import type { InterconnectSnapshot, OverviewNode } from '../types'
 import { fmtBitrate } from '../lib/format'
@@ -85,6 +85,32 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
   const { lang, L } = useI18n()
   const { maskIP } = usePrivacy()
   const isDesktop = useMediaQuery('(min-width: 640px)', true)
+  const stageRef = useRef<HTMLDivElement | null>(null)
+  const [inView, setInView] = useState(true)
+  const [pageVisible, setPageVisible] = useState(() =>
+    typeof document !== 'undefined' ? !document.hidden : true
+  )
+
+  useEffect(() => {
+    const onVis = () => setPageVisible(!document.hidden)
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [])
+
+  useEffect(() => {
+    const el = stageRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const obs = new IntersectionObserver(
+      (entries) => {
+        setInView(Boolean(entries[0]?.isIntersecting))
+      },
+      { rootMargin: '60px' }
+    )
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [])
+
+  const flowRunning = inView && pageVisible
 
   const hubNode = nodes.find((n) => n.id === interconnect?.hub_node_id) || nodes[0]
   const peers = interconnect?.peers ?? []
@@ -229,40 +255,171 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
           </div>
         </div>
 
-        {/* Mount ONLY the active viewport SVG (zero off-screen DOM & zero continuous main-thread repaints) */}
+        {/* 2-Layer Split: z-0 isolated wires + CSS flow dashes | z-10 100% static cards, pills & text */}
+        <div ref={stageRef} className={`relative ${flowRunning ? '' : 'topo-flow-paused'}`}>
         {!isDesktop ? (
+          <>
+          {/* Layer 1 (z-0): Isolated Wires + Lightweight CSS Flow Pulses (ZERO text/cards/SMIL) */}
           <svg
             viewBox={`0 0 ${MW} ${MH}`}
-            className="w-full h-auto block select-none"
-            role="img"
-            aria-label={L('Live OCI Network Topology Map', 'Peta Topologi Jaringan OCI Langsung')}
+            aria-hidden="true"
+            className="topo-flow-layer pointer-events-none absolute inset-0 w-full h-full block z-0"
           >
             <defs>
               <linearGradient id="m-wire-ok" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={MH}>
-                <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.58" />
-                <stop offset="50%" stopColor="#38bdf8" stopOpacity="0.95" />
-                <stop offset="100%" stopColor="#22d3ee" stopOpacity="0.82" />
+                <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.45" />
+                <stop offset="50%" stopColor="#38bdf8" stopOpacity="0.72" />
+                <stop offset="100%" stopColor="#22d3ee" stopOpacity="0.65" />
               </linearGradient>
             </defs>
 
-            {/* Wires: Upstream (Cloudflare + OCI API) -> Hub top ports */}
             {upstream.map((up, idx) => {
               const ux = idx === 0 ? mLeftUpX : mRightUpX
               const hx = idx === 0 ? 142 : 218
               const d = vCurve(ux, mTopY + 26, hx, mHubY - mHubHalfH)
               const active = selected.kind === 'edge' && selected.target === up.id
-              const pillX = (ux + hx) / 2
-              const pillY = (mTopY + 26 + mHubY - mHubHalfH) / 2
               return (
-                <g key={`m-edge-u-${up.id}`}>
+                <g key={`m-w-u-${up.id}`}>
                   <path
                     d={d}
                     fill="none"
                     stroke={active ? '#38bdf8' : 'url(#m-wire-ok)'}
-                    strokeWidth={active ? 2.4 : 1.7}
+                    strokeWidth={active ? 2.2 : 1.6}
                     strokeDasharray={up.ok ? undefined : '4 4'}
-                    opacity={active ? 1 : 0.85}
+                    opacity={active ? 0.95 : 0.72}
                   />
+                  {up.ok && (
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke="#bae6fd"
+                      strokeWidth="2.1"
+                      strokeLinecap="round"
+                      strokeDasharray="8 40"
+                      className="topo-flow-path"
+                      style={{ animationDuration: `${2.2 + idx * 0.35}s`, animationDelay: `${idx * -0.7}s` }}
+                    />
+                  )}
+                </g>
+              )
+            })}
+
+            {!mUseTreeBus &&
+              targets.map((rt, idx) => {
+                const x = isDualHero ? 180 : idx === 0 ? 92 : 268
+                const hx = isDualHero ? 180 : idx === 0 ? 142 : 218
+                const targetTopY = isDualHero ? mBotY - mHubHalfH : mBotY - 31
+                const d = vCurve(hx, mHubY + mHubHalfH, x, targetTopY)
+                const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
+                const stroke = !rt.online ? '#f43f5e' : isSel ? '#38bdf8' : 'url(#m-wire-ok)'
+                return (
+                  <g key={`m-w-y-${rt.id}`}>
+                    {isDualHero && rt.online && (
+                      <path d={d} fill="none" stroke="#38bdf8" strokeWidth="7" opacity="0.12" />
+                    )}
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke={stroke}
+                      strokeWidth={isDualHero ? 2.2 : isSel ? 2.4 : 1.7}
+                      strokeDasharray={rt.online ? undefined : '5 4'}
+                      opacity={isSel || isDualHero ? 0.85 : 0.72}
+                    />
+                    {rt.online && (
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke="#7dd3fc"
+                        strokeWidth={isDualHero ? 2.6 : 2.1}
+                        strokeLinecap="round"
+                        strokeDasharray={isDualHero ? '12 36' : '8 40'}
+                        className="topo-flow-path"
+                        style={{ animationDuration: `${isDualHero ? 1.7 : 2 + idx * 0.3}s`, animationDelay: `${idx * -0.5}s` }}
+                      />
+                    )}
+                  </g>
+                )
+              })}
+
+            {mUseTreeBus && (
+              <g>
+                <path
+                  d={`M 92 ${mHubY + mHubHalfH} C 92 ${mHubY + mHubHalfH + 16}, ${mTrunkX} ${mHubY + mHubHalfH + 6}, ${mTrunkX} ${mTreeStartY + 12}`}
+                  fill="none"
+                  stroke="#38bdf8"
+                  strokeWidth="1.9"
+                  opacity="0.68"
+                />
+                <path
+                  d={`M 92 ${mHubY + mHubHalfH} C 92 ${mHubY + mHubHalfH + 16}, ${mTrunkX} ${mHubY + mHubHalfH + 6}, ${mTrunkX} ${mTreeStartY + 12}`}
+                  fill="none"
+                  stroke="#bae6fd"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeDasharray="10 38"
+                  className="topo-flow-path"
+                  style={{ animationDuration: '1.8s' }}
+                />
+                {targets.map((rt, idx) => {
+                  const cy = mTreeStartY + idx * mTreeStep + 27
+                  const startY = idx === 0 ? mTreeStartY + 10 : mTreeStartY + (idx - 1) * mTreeStep + 27
+                  const d = trunkBranchPath(mTrunkX, startY, 54, cy)
+                  const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
+                  const stroke = !rt.online ? '#f43f5e' : isSel ? '#38bdf8' : '#22d3ee'
+                  return (
+                    <g key={`m-bus-w-${rt.id}`}>
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke={stroke}
+                        strokeWidth={isSel ? 2.2 : 1.6}
+                        strokeDasharray={rt.online ? undefined : '4 4'}
+                        opacity={isSel ? 0.9 : 0.62}
+                      />
+                      {rt.online && (
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="#a5f3fc"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                          strokeDasharray="8 40"
+                          className="topo-flow-path"
+                          style={{ animationDuration: '1.9s', animationDelay: `${idx * -0.35}s` }}
+                        />
+                      )}
+                    </g>
+                  )
+                })}
+              </g>
+            )}
+
+            {targets.length === 0 && (
+              <path
+                d={vCurve(180, mHubY + mHubHalfH, 180, mBotY - 30)}
+                fill="none"
+                stroke="rgba(148,163,184,0.32)"
+                strokeWidth="1.5"
+                strokeDasharray="5 5"
+              />
+            )}
+          </svg>
+
+          {/* Layer 2 (z-10): 100% STATIC Cards, Pills, Anchor Dots & Text (NEVER repainted by flow animation) */}
+          <svg
+            viewBox={`0 0 ${MW} ${MH}`}
+            className="relative z-10 w-full h-auto block select-none"
+            role="img"
+            aria-label={L('Live OCI Network Topology Map', 'Peta Topologi Jaringan OCI Langsung')}
+          >
+            {/* Upstream Anchor Dots + RTT Pills */}
+            {upstream.map((up, idx) => {
+              const ux = idx === 0 ? mLeftUpX : mRightUpX
+              const hx = idx === 0 ? 142 : 218
+              const pillX = (ux + hx) / 2
+              const pillY = (mTopY + 26 + mHubY - mHubHalfH) / 2
+              return (
+                <g key={`m-edge-u-${up.id}`}>
                   <circle cx={ux} cy={mTopY + 26} r="2.4" fill={up.ok ? '#38bdf8' : '#f59e0b'} />
                   <circle cx={hx} cy={mHubY - mHubHalfH} r="2.4" fill="#38bdf8" />
                   <g transform={`translate(${pillX}, ${pillY})`}>
@@ -275,32 +432,18 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
               )
             })}
 
-            {/* Mobile Mode A (1..2 peer instances): Dual-Region Hero Backbone (1 peer) or Y-Branch (2 peers) */}
+            {/* Mobile Mode A Anchor Dots + RTT Pills */}
             {!mUseTreeBus &&
               targets.map((rt, idx) => {
                 const x = isDualHero ? 180 : idx === 0 ? 92 : 268
                 const hx = isDualHero ? 180 : idx === 0 ? 142 : 218
                 const targetTopY = isDualHero ? mBotY - mHubHalfH : mBotY - 31
-                const d = vCurve(hx, mHubY + mHubHalfH, x, targetTopY)
-                const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
-                const stroke = !rt.online ? '#f43f5e' : isSel ? '#38bdf8' : 'url(#m-wire-ok)'
                 const pillX = (hx + x) / 2
                 const pillY = (mHubY + mHubHalfH + targetTopY) / 2
                 const pillLabel = isDualHero && rt.online ? `⇄ ${rt.rttText} · ${rt.mode}` : rt.rttText
                 const pillW = isDualHero ? 116 : 62
                 return (
                   <g key={`m-edge-y-${rt.id}`}>
-                    {isDualHero && rt.online && (
-                      <path d={d} fill="none" stroke="#38bdf8" strokeWidth="7" opacity="0.13" />
-                    )}
-                    <path
-                      d={d}
-                      fill="none"
-                      stroke={stroke}
-                      strokeWidth={isDualHero ? 2.3 : isSel ? 2.5 : 1.8}
-                      strokeDasharray={rt.online ? undefined : '5 4'}
-                      opacity={isSel || isDualHero ? 1 : 0.88}
-                    />
                     <circle cx={hx} cy={mHubY + mHubHalfH} r={isDualHero ? 3 : 2.5} fill={rt.online ? '#38bdf8' : '#f43f5e'} />
                     <circle cx={x} cy={targetTopY} r={isDualHero ? 3 : 2.5} fill={rt.online ? '#22d3ee' : '#f43f5e'} />
                     <g transform={`translate(${pillX}, ${pillY})`}>
@@ -330,33 +473,15 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
                 )
               })}
 
-            {/* Mobile Mode B (3+ peer instances): Clean Left-Trunk Tree Bus */}
+            {/* Mobile Mode B Junction Anchor Dots */}
             {mUseTreeBus && (
               <g>
-                <path
-                  d={`M 92 ${mHubY + mHubHalfH} C 92 ${mHubY + mHubHalfH + 16}, ${mTrunkX} ${mHubY + mHubHalfH + 6}, ${mTrunkX} ${mTreeStartY + 12}`}
-                  fill="none"
-                  stroke="#38bdf8"
-                  strokeWidth="2"
-                  opacity="0.88"
-                />
                 <circle cx="92" cy={mHubY + mHubHalfH} r="2.5" fill="#38bdf8" />
                 {targets.map((rt, idx) => {
                   const cy = mTreeStartY + idx * mTreeStep + 27
                   const startY = idx === 0 ? mTreeStartY + 10 : mTreeStartY + (idx - 1) * mTreeStep + 27
-                  const d = trunkBranchPath(mTrunkX, startY, 54, cy)
-                  const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
-                  const stroke = !rt.online ? '#f43f5e' : isSel ? '#38bdf8' : '#22d3ee'
                   return (
-                    <g key={`m-bus-w-${rt.id}`}>
-                      <path
-                        d={d}
-                        fill="none"
-                        stroke={stroke}
-                        strokeWidth={isSel ? 2.4 : 1.7}
-                        strokeDasharray={rt.online ? undefined : '4 4'}
-                        opacity={isSel ? 1 : 0.8}
-                      />
+                    <g key={`m-bus-d-${rt.id}`}>
                       <circle cx={mTrunkX} cy={startY} r="2.2" fill="#38bdf8" opacity="0.7" />
                       <circle cx="54" cy={cy} r="2.4" fill={rt.online ? '#22d3ee' : '#f43f5e'} />
                     </g>
@@ -367,21 +492,18 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
 
             {/* Empty single-node target placeholder on Mobile */}
             {targets.length === 0 && (
-              <g>
-                <path d={vCurve(180, mHubY + mHubHalfH, 180, mBotY - 30)} fill="none" stroke="rgba(148,163,184,0.32)" strokeWidth="1.5" strokeDasharray="5 5" />
-                <g
-                  transform={`translate(180, ${mBotY})`}
-                  onClick={() => onAddNode?.()}
-                  className={onAddNode ? 'cursor-pointer' : undefined}
-                >
-                  <rect x="-118" y="-28" width="236" height="56" rx="13" fill="#0b101b" stroke="rgba(148,163,184,0.28)" strokeDasharray="4 4" strokeWidth="1.2" />
-                  <text x="0" y="-3" textAnchor="middle" fill="#cbd5e1" fontSize="11" fontWeight="600" fontFamily="Inter, system-ui, sans-serif">
-                    {L('+ Add Peer Server', '+ Tambah Server Lain')}
-                  </text>
-                  <text x="0" y="14" textAnchor="middle" fill="#78869b" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
-                    {L('Single-instance direct mode', 'Mode satu server aktif')}
-                  </text>
-                </g>
+              <g
+                transform={`translate(180, ${mBotY})`}
+                onClick={() => onAddNode?.()}
+                className={onAddNode ? 'cursor-pointer' : undefined}
+              >
+                <rect x="-118" y="-28" width="236" height="56" rx="13" fill="#0b101b" stroke="rgba(148,163,184,0.28)" strokeDasharray="4 4" strokeWidth="1.2" />
+                <text x="0" y="-3" textAnchor="middle" fill="#cbd5e1" fontSize="11" fontWeight="600" fontFamily="Inter, system-ui, sans-serif">
+                  {L('+ Add Peer Server', '+ Tambah Server Lain')}
+                </text>
+                <text x="0" y="14" textAnchor="middle" fill="#78869b" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+                  {L('Single-instance direct mode', 'Mode satu server aktif')}
+                </text>
               </g>
             )}
 
@@ -593,38 +715,113 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
                 )
               })}
           </svg>
+          </>
         ) : (
+          <>
+          {/* Layer 1 (z-0): Desktop Isolated Wires + Lightweight CSS Flow Pulses (ZERO text/cards/SMIL) */}
           <svg
             viewBox={`0 0 ${DW} ${DH}`}
-            className="w-full h-auto block select-none"
-            role="img"
-            aria-label={L('Live OCI Network Topology Map', 'Peta Topologi Jaringan OCI Langsung')}
+            aria-hidden="true"
+            className="topo-flow-layer pointer-events-none absolute inset-0 w-full h-full block z-0"
           >
             <defs>
               <linearGradient id="d-wire-ok" gradientUnits="userSpaceOnUse" x1={dLeftX} y1="0" x2={dRightX} y2="0">
-                <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.58" />
-                <stop offset="50%" stopColor="#38bdf8" stopOpacity="0.95" />
-                <stop offset="100%" stopColor="#22d3ee" stopOpacity="0.82" />
+                <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.45" />
+                <stop offset="50%" stopColor="#38bdf8" stopOpacity="0.72" />
+                <stop offset="100%" stopColor="#22d3ee" stopOpacity="0.65" />
               </linearGradient>
             </defs>
 
-            {/* Wires: Left Upstream -> Hub */}
             {upstream.map((up, idx) => {
               const ly = dLeftY[idx]
               const d = hCurve(dLeftX + 98, ly, dHubX - 114, dHubY)
               const active = selected.kind === 'edge' && selected.target === up.id
-              const midX = (dLeftX + 98 + dHubX - 114) / 2
-              const midY = (ly + dHubY) / 2
               return (
-                <g key={`d-edge-l-${up.id}`}>
+                <g key={`d-w-l-${up.id}`}>
                   <path
                     d={d}
                     fill="none"
                     stroke={active ? '#38bdf8' : 'url(#d-wire-ok)'}
-                    strokeWidth={active ? 2.6 : 1.8}
+                    strokeWidth={active ? 2.4 : 1.7}
                     strokeDasharray={up.ok ? undefined : '5 5'}
-                    opacity={active ? 1 : 0.82}
+                    opacity={active ? 0.95 : 0.72}
                   />
+                  {up.ok && (
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke="#bae6fd"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeDasharray="8 40"
+                      className="topo-flow-path"
+                      style={{ animationDuration: `${2.2 + idx * 0.4}s`, animationDelay: `${idx * -0.8}s` }}
+                    />
+                  )}
+                </g>
+              )
+            })}
+
+            {targets.map((rt, idx) => {
+              const ry = dRightY[idx]
+              const targetLeftX = dRightX - dRightHalfW
+              const d = hCurve(dHubX + 114, dHubY, targetLeftX, ry)
+              const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
+              const stroke = !rt.online ? '#f43f5e' : isSel ? '#38bdf8' : 'url(#d-wire-ok)'
+              return (
+                <g key={`d-w-r-${rt.id}`}>
+                  {isDualHero && rt.online && (
+                    <path d={d} fill="none" stroke="#38bdf8" strokeWidth="8" opacity="0.12" />
+                  )}
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={stroke}
+                    strokeWidth={isDualHero ? 2.2 : isSel ? 2.5 : 1.8}
+                    strokeDasharray={rt.online ? undefined : '6 5'}
+                    opacity={isSel || isDualHero ? 0.85 : 0.72}
+                  />
+                  {rt.online && (
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke="#7dd3fc"
+                      strokeWidth={isDualHero ? 2.8 : 2.2}
+                      strokeLinecap="round"
+                      strokeDasharray={isDualHero ? '12 36' : '8 40'}
+                      className="topo-flow-path"
+                      style={{ animationDuration: `${isDualHero ? 1.7 : 2 + (idx % 4) * 0.25}s`, animationDelay: `${idx * -0.4}s` }}
+                    />
+                  )}
+                </g>
+              )
+            })}
+
+            {targets.length === 0 && (
+              <path
+                d={hCurve(dHubX + 114, dHubY, dRightX - 104, dHubY)}
+                fill="none"
+                stroke="rgba(148,163,184,0.32)"
+                strokeWidth="1.5"
+                strokeDasharray="6 6"
+              />
+            )}
+          </svg>
+
+          {/* Layer 2 (z-10): Desktop 100% STATIC Cards, Pills, Anchor Dots & Text */}
+          <svg
+            viewBox={`0 0 ${DW} ${DH}`}
+            className="relative z-10 w-full h-auto block select-none"
+            role="img"
+            aria-label={L('Live OCI Network Topology Map', 'Peta Topologi Jaringan OCI Langsung')}
+          >
+            {/* Left Upstream Anchor Dots + RTT Pills */}
+            {upstream.map((up, idx) => {
+              const ly = dLeftY[idx]
+              const midX = (dLeftX + 98 + dHubX - 114) / 2
+              const midY = (ly + dHubY) / 2
+              return (
+                <g key={`d-edge-l-${up.id}`}>
                   <circle cx={dLeftX + 98} cy={ly} r="2.8" fill={up.ok ? '#38bdf8' : '#f59e0b'} />
                   <circle cx={dHubX - 114} cy={dHubY} r="2.8" fill="#38bdf8" />
                   <g transform={`translate(${midX}, ${midY})`}>
@@ -637,29 +834,15 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
               )
             })}
 
-            {/* Wires: Hub -> Right Peer Instances */}
+            {/* Right Peer Anchor Dots + RTT Pills */}
             {targets.map((rt, idx) => {
               const ry = dRightY[idx]
               const targetLeftX = dRightX - dRightHalfW
-              const d = hCurve(dHubX + 114, dHubY, targetLeftX, ry)
-              const isSel = selected.kind === 'peer' && selected.nodeId === rt.id
-              const stroke = !rt.online ? '#f43f5e' : isSel ? '#38bdf8' : 'url(#d-wire-ok)'
               const pt = hCurvePoint(dHubX + 114, dHubY, targetLeftX, ry, dCompact ? 0.56 : 0.5)
               const pillLabel = isDualHero && rt.online ? `⇄ ${rt.rttText} · ${rt.mode}` : rt.rttText
               const pillW = isDualHero ? 120 : 72
               return (
                 <g key={`d-edge-r-${rt.id}`}>
-                  {isDualHero && rt.online && (
-                    <path d={d} fill="none" stroke="#38bdf8" strokeWidth="8" opacity="0.13" />
-                  )}
-                  <path
-                    d={d}
-                    fill="none"
-                    stroke={stroke}
-                    strokeWidth={isDualHero ? 2.4 : isSel ? 2.8 : 1.9}
-                    strokeDasharray={rt.online ? undefined : '6 5'}
-                    opacity={isSel || isDualHero ? 1 : 0.86}
-                  />
                   <circle cx={dHubX + 114} cy={dHubY} r={isDualHero ? 3.2 : 2.8} fill="#38bdf8" />
                   <circle cx={targetLeftX} cy={ry} r={isDualHero ? 3.2 : 2.8} fill={rt.online ? '#22d3ee' : '#f43f5e'} />
                   <g transform={`translate(${pt.x}, ${pt.y})`}>
@@ -691,27 +874,18 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
 
             {/* Empty Right Target Placeholder */}
             {targets.length === 0 && (
-              <g>
-                <path
-                  d={hCurve(dHubX + 114, dHubY, dRightX - 104, dHubY)}
-                  fill="none"
-                  stroke="rgba(148,163,184,0.32)"
-                  strokeWidth="1.5"
-                  strokeDasharray="6 6"
-                />
-                <g
-                  transform={`translate(${dRightX}, ${dHubY})`}
-                  onClick={() => onAddNode?.()}
-                  className={onAddNode ? 'cursor-pointer' : undefined}
-                >
-                  <rect x="-104" y="-32" width="208" height="64" rx="14" fill="#0b101b" stroke="rgba(148,163,184,0.28)" strokeDasharray="5 4" strokeWidth="1.2" />
-                  <text x="0" y="-4" textAnchor="middle" fill="#cbd5e1" fontSize="11.5" fontWeight="600" fontFamily="Inter, system-ui, sans-serif">
-                    {L('+ Add Peer Server', '+ Tambah Server Lain')}
-                  </text>
-                  <text x="0" y="14" textAnchor="middle" fill="#78869b" fontSize="10" fontFamily="JetBrains Mono, monospace">
-                    {L('Single-instance mode active', 'Mode satu server aktif')}
-                  </text>
-                </g>
+              <g
+                transform={`translate(${dRightX}, ${dHubY})`}
+                onClick={() => onAddNode?.()}
+                className={onAddNode ? 'cursor-pointer' : undefined}
+              >
+                <rect x="-104" y="-32" width="208" height="64" rx="14" fill="#0b101b" stroke="rgba(148,163,184,0.28)" strokeDasharray="5 4" strokeWidth="1.2" />
+                <text x="0" y="-4" textAnchor="middle" fill="#cbd5e1" fontSize="11.5" fontWeight="600" fontFamily="Inter, system-ui, sans-serif">
+                  {L('+ Add Peer Server', '+ Tambah Server Lain')}
+                </text>
+                <text x="0" y="14" textAnchor="middle" fill="#78869b" fontSize="10" fontFamily="JetBrains Mono, monospace">
+                  {L('Single-instance mode active', 'Mode satu server aktif')}
+                </text>
               </g>
             )}
 
@@ -877,7 +1051,9 @@ export const NetworkTopologyMap: React.FC<NetworkTopologyMapProps> = React.memo(
               )
             })}
           </svg>
+          </>
         )}
+        </div>
       </div>
 
       {/* Pure-Network Live Instance Inspector Bar */}
