@@ -186,7 +186,7 @@ func Seed(st *store.Store, nodeCount int) []protocol.NodeMeta {
 			RAMTotalBytes:   24 * 1024 * 1024 * 1024,
 			SwapTotalBytes:  4 * 1024 * 1024 * 1024,
 			DiskTotalBytes:  200 * 1024 * 1024 * 1024,
-			AgentVersion:    "1.0.0-demo",
+			AgentVersion:    "1.1.0-demo",
 		}
 		_ = st.UpsertNode(meta, now)
 		metas = append(metas, meta)

@@ -23,7 +23,7 @@ import (
 	"oci-monitor-anything/internal/telemetry"
 )
 
-var version = "1.0.0"
+var version = "1.1.0"
 
 func appVersion() string {
 	return strings.TrimPrefix(strings.TrimSpace(version), "v")

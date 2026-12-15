@@ -10,7 +10,7 @@ RUN npm run build
 
 # Stage 2: Build Single-Binary Hub (embedded UI + CGO SQLite) & Static Agent
 FROM golang:1.27-bookworm AS go-builder
-ARG VERSION=1.0.0
+ARG VERSION=1.1.0
 ARG COMMIT=
 ENV GOTOOLCHAIN=auto
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*
@@ -24,7 +24,7 @@ RUN CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=${VERSION}" -o /out/o
 
 # Stage 3: Minimal Production Runtime Image (supports both Hub & Agent entrypoints)
 FROM debian:bookworm-slim
-ARG VERSION=1.0.0
+ARG VERSION=1.1.0
 LABEL org.opencontainers.image.title="OCI-MonitorAnything" \
       org.opencontainers.image.description="Self-hosted control plane, Always Free cost guard, and Telegram bot for Oracle Cloud Infrastructure (OCI)" \
       org.opencontainers.image.url="https://github.com/whxxyu/OCI-MonitorAnything" \

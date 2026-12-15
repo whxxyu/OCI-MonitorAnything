@@ -23,13 +23,14 @@
 
 ## Highlights
 
-- **1-Instance & Multi-Instance Universal** — Deploy All-in-One on a single Always Free VM or connect multiple OCI instances across different regions and separate tenancies, with automatic WebSocket Ping/Pong RTT fallback for firewalled or tunneled agents.
+- **1-Instance & Multi-Instance Universal (`1..N` Servers)** — Deploy All-in-One on a single Always Free VM or scale across multiple OCI regions and tenancies, with an adaptive **Live Network Topology Map** (Dual-Region Hero Backbone for 2 servers, Tree Bus for 4–10+ servers), redesigned **Links List**, and automatic WebSocket Ping/Pong RTT fallback for firewalled or tunneled agents.
 - **100% Native Go OCI FinOps (`oci-go-sdk/v65`)** — Authenticates via Instance Principal (`IMDSv2`) with automatic **Free Tier (`2 OCPU / 12 GB`) vs PAYG (`4 OCPU / 24 GB`)** detection. No API keys on disk, no Python runtime, no OCI CLI.
 - **Automatic `$0.01` Budget Guard + Manual Edit** — Auto-detects your OCI Console owner email and creates an idempotent `$0.01` budget alert (`oci-monitor-anything-free-guard`). Adjust anytime via Web UI, Telegram (`/budget`), or CLI (`--setup-budget`).
 - **7-Day OCI Idle Reclaim Protection** — Monitors official OCI `p95` CPU & RAM metrics against Oracle's `20%` reclaim threshold.
-- **Systemd & Optional Docker Container Monitoring** — Inspects Linux systemd units + live `journalctl` logs, and auto-detects Docker containers (`/var/run/docker.sock`) with per-container CPU/RAM, live `docker logs`, restart controls, and crash-loop alerts.
-- **Security & Privacy First** — Optional **TOTP 2FA** (RFC 6238, offline QR + CLI `--reset-2fa`), 1-click **Privacy Mode** (`Eye` toggle to hide IPs, OCIDs, URLs, emails, and tokens for safe screenshots), SHA-256 hashed session tokens, SSRF guard on HTTP probes, trusted-proxy rate limiting, and Strict CSP.
-- **Single-Binary & Multi-Arch Docker (`~10 MB`)** — Full bilingual (`EN` / `ID`) React dashboard with lazy-loaded views embedded inside `oci-ma-hub`, paired with a static `~9 MB` `oci-ma-agent` — available as native binaries or pre-built GHCR Docker images (`linux/arm64` & `linux/amd64`).
+- **Systemd, Docker & Log Viewer Pro** — Inspects Linux systemd units + auto-detected Docker containers (`/var/run/docker.sock`) with per-container CPU/RAM, crash-loop alerts, and a searchable/filterable **Log Viewer Pro** (`journalctl` & `docker logs`) with `.log` export.
+- **Alerting, Webhooks, MTTR & Maintenance Windows** — Multi-channel alerts via **Telegram**, **Discord**, **Slack**, **ntfy**, **Generic Webhooks**, and pure-Go **PWA Web Push** (VAPID `aes128gcm`), paired with an **Incident Timeline**, 30-day **MTTR** stats, timed **Maintenance Silence Windows**, and a post-auth **SSH Login Watchdog** with GeoIP enrichment.
+- **Centralized Settings, Security & Privacy First** — Manage panel branding, language (`EN`/`ID`), alert rules, PBKDF2-SHA256 passwords (`--reset-password`), SQLite backups (`.db`), JSON config export/import, sanitized diagnostic bundles, optional **TOTP 2FA** (`--reset-2fa`), 1-click **Privacy Mode** (`Eye` toggle), and client-side **HD PNG Share Cards** (`1200×630`).
+- **Single-Binary & Multi-Arch Docker (`~10 MB`)** — Installable PWA React dashboard embedded inside `oci-ma-hub`, paired with a static `~9 MB` `oci-ma-agent` — available as native binaries or pre-built GHCR Docker images (`linux/arm64` & `linux/amd64`) with **zero external bloat**.
 - **Telegram Bot & Zero-Trust Mini App** — Instant inline navigation across 13 commands, native HTML tables, Go-rendered `1080×840` PNG telemetry digests, Daily Free-Tier Reports, and HMAC-SHA256 Mini App auto-login.
 
 ---
@@ -113,12 +114,12 @@ docker compose -f docker-compose.agent.yml up -d
 Try the **[Live Demo](https://ocima-demo.whxxyu.pl)** directly in your browser (credentials pre-filled: `admin` / `demo`), or run locally with simulated OCI servers:
 
 ```bash
-# With Docker:
+# With Docker (1..10 simulated OCI nodes via --demo-nodes):
 docker run --rm -p 9105:9105 -e HUB_BIND=0.0.0.0:9105 -e COOKIE_SECURE=0 \
-  ghcr.io/whxxyu/oci-monitor-anything:latest --demo
+  ghcr.io/whxxyu/oci-monitor-anything:latest --demo --demo-nodes 5
 
 # Or without Docker (download oci-ma-hub from Releases, or run `make demo`):
-./oci-ma-hub --demo
+./oci-ma-hub --demo --demo-nodes 5
 ```
 
 Open `http://127.0.0.1:9105` and sign in with `admin` / `demo`.
