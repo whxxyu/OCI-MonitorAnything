@@ -141,8 +141,8 @@ func LoadHub(demoMode bool, demoNodes int) HubConfig {
 	if demoNodes < 1 {
 		demoNodes = 2
 	}
-	if demoNodes > 3 {
-		demoNodes = 3
+	if demoNodes > 10 {
+		demoNodes = 10
 	}
 
 	bind := envOr("HUB_BIND", envOr("HUB_LISTEN", "127.0.0.1:9105"))
